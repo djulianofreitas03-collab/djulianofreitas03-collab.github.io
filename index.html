@@ -521,6 +521,134 @@
     35%{box-shadow:0 0 0 7px rgba(224,168,60,.6), var(--shadow)}
   }
 
+  /* ---------- Cena de revelação / confissão (estilo vídeo) ----------
+     Montada na hora com as imagens já embutidas: fundo do cômodo com
+     zoom lento, retrato do culpado surgindo da sombra, arma em ação,
+     relâmpago e legendas grandes revelando uma parte por vez. */
+  .reveal-scene{
+    position:fixed; inset:0; z-index:80; background:#04090d; overflow:hidden;
+    color:#f7ead0; font-family:"Archivo",system-ui,sans-serif;
+  }
+  .reveal-scene .rs-room{
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    opacity:0; transform:scale(1.02); filter:brightness(.62) saturate(.92) blur(1.5px);
+    transition:opacity 1.1s ease, transform 9.5s linear, filter .8s ease;
+  }
+  .reveal-scene.show-room .rs-room{opacity:1; transform:scale(1.14)}
+  .reveal-scene.room-close .rs-room{transform:scale(1.24); filter:brightness(.78) saturate(1) blur(1px)}
+  .reveal-scene .rs-shade{
+    position:absolute; inset:0; pointer-events:none;
+    background:
+      linear-gradient(180deg, rgba(2,6,9,.88) 0%, rgba(2,6,9,0) 16%, rgba(2,6,9,0) 52%, rgba(2,6,9,.92) 100%),
+      radial-gradient(ellipse at 50% 42%, transparent 34%, rgba(2,6,9,.72) 100%);
+  }
+  .reveal-scene .rs-flash{
+    position:absolute; inset:0; pointer-events:none; opacity:0;
+    background:radial-gradient(ellipse at 50% -8%, rgba(220,238,255,.98), rgba(170,200,240,.45) 48%, transparent 78%);
+  }
+  .reveal-scene .rs-flash.go{animation:rsFlash .9s ease-out}
+  @keyframes rsFlash{0%{opacity:0}12%{opacity:.85}30%{opacity:.12}48%{opacity:.55}100%{opacity:0}}
+  .reveal-scene .rs-blackout{
+    position:absolute; inset:0; background:#000; opacity:0; pointer-events:none;
+    transition:opacity .16s ease;
+  }
+  .reveal-scene.blackout .rs-blackout{opacity:.94}
+  .reveal-scene .rs-suspect{
+    position:absolute; right:4vw; bottom:0; width:min(460px,54vw); height:min(86dvh,720px);
+    object-fit:cover; object-position:50% 12%; border-radius:18px 18px 0 0;
+    opacity:0; transform:translateX(9vw) scale(1.04);
+    filter:brightness(.16) contrast(1.15) drop-shadow(-26px 0 34px rgba(0,0,0,.85));
+    -webkit-mask-image:linear-gradient(180deg,#000 78%,transparent 99%);
+            mask-image:linear-gradient(180deg,#000 78%,transparent 99%);
+    transition:opacity 1.2s ease, transform 2.6s cubic-bezier(.2,.75,.3,1), filter 1.4s ease;
+  }
+  .reveal-scene.show-suspect .rs-suspect{opacity:1; transform:translateX(0) scale(1.04)}
+  .reveal-scene.lit .rs-suspect{
+    filter:brightness(1.02) contrast(1.06) drop-shadow(-26px 0 34px rgba(0,0,0,.85));
+  }
+  .reveal-scene.confess .rs-suspect{transform:translateX(-2vw) scale(1.13)}
+  .reveal-scene.denial .rs-suspect{
+    right:50%; transform:translateX(50%) scale(1.02);
+    width:min(420px,80vw); height:min(72dvh,640px);
+    transition:opacity .55s ease, filter .55s ease;
+  }
+  .reveal-scene.denial.show-suspect .rs-suspect{animation:rsHeadShake 1.5s ease-in-out .55s 2}
+  @keyframes rsHeadShake{
+    0%,100%{transform:translateX(50%) rotate(0)}
+    22%{transform:translateX(calc(50% - 14px)) rotate(-1.6deg)}
+    55%{transform:translateX(calc(50% + 14px)) rotate(1.6deg)}
+    80%{transform:translateX(calc(50% - 8px)) rotate(-.8deg)}
+  }
+  .reveal-scene .rs-weapon-wrap{
+    position:absolute; left:5vw; bottom:24dvh; width:min(34vw,330px); aspect-ratio:4/3;
+    opacity:0; transform:translate(-46vw,7dvh) rotate(-14deg) scale(.82);
+    transition:opacity .5s ease, transform .95s cubic-bezier(.25,.9,.3,1.15);
+    filter:drop-shadow(0 22px 30px rgba(0,0,0,.75));
+  }
+  .reveal-scene.show-weapon .rs-weapon-wrap{opacity:1; transform:translate(0,0) rotate(-4deg) scale(1)}
+  .reveal-scene .rs-weapon{
+    width:100%; height:100%; object-fit:cover; border-radius:16px;
+    border:2px solid rgba(247,234,208,.55); display:block;
+  }
+  .reveal-scene.show-weapon .rs-weapon.act-swing{animation:rsSwing 1.15s ease-in-out .25s 2; transform-origin:18% 88%}
+  @keyframes rsSwing{0%,100%{transform:rotate(0)}38%{transform:rotate(-17deg) translateY(-9px)}62%{transform:rotate(11deg) translateY(5px)}}
+  .reveal-scene.show-weapon .rs-weapon.act-slash{animation:rsSlash .95s ease-in-out .25s 2}
+  @keyframes rsSlash{0%,100%{transform:translate(0,0) rotate(0)}35%{transform:translate(26px,-16px) rotate(-9deg)}60%{transform:translate(-18px,12px) rotate(7deg)}}
+  .reveal-scene.show-weapon .rs-weapon.act-recoil{animation:rsRecoil .8s ease-out .35s 2}
+  @keyframes rsRecoil{0%,100%{transform:translate(0,0)}18%{transform:translate(-16px,-7px) rotate(-4deg)}45%{transform:translate(4px,2px)}}
+  .reveal-scene.show-weapon .rs-weapon.act-sway{animation:rsSway 1.6s ease-in-out .2s 2; transform-origin:50% 0}
+  @keyframes rsSway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4.5deg)}}
+  .reveal-scene.show-weapon .rs-weapon.act-glow{animation:rsGlow 1.5s ease-in-out .2s 2}
+  @keyframes rsGlow{
+    0%,100%{filter:brightness(1); transform:translateY(0)}
+    50%{filter:brightness(1.35) saturate(1.25); transform:translateY(-10px)}
+  }
+  .reveal-scene .rs-muzzle{
+    position:absolute; right:-9%; top:16%; width:64px; height:64px; border-radius:50%;
+    background:radial-gradient(circle,#fff8d6 0%,#ffc94d 38%,rgba(255,140,40,0) 72%);
+    opacity:0; pointer-events:none;
+  }
+  .reveal-scene.show-weapon .rs-muzzle.go{animation:rsMuzzle .34s ease-out .5s 2}
+  @keyframes rsMuzzle{0%{opacity:0; transform:scale(.4)}35%{opacity:1; transform:scale(1.25)}100%{opacity:0; transform:scale(1.6)}}
+  .reveal-scene .rs-caption{
+    position:absolute; left:50%; bottom:max(7dvh, calc(26px + env(safe-area-inset-bottom,0px)));
+    transform:translateX(-50%); width:min(920px,92vw); text-align:center; z-index:3;
+    text-shadow:0 3px 18px rgba(0,0,0,.9), 0 1px 3px rgba(0,0,0,.95);
+  }
+  .reveal-scene .rs-kicker{
+    font-family:"IBM Plex Mono",monospace; font-size:.8rem; letter-spacing:.22em;
+    color:#e8c87a; margin-bottom:8px; text-transform:uppercase;
+  }
+  .reveal-scene .rs-line{
+    font-family:"Playfair Display",Georgia,serif; font-weight:800; line-height:1.08;
+    font-size:clamp(2rem,7.2vw,4.4rem); color:#fff7e6;
+  }
+  .reveal-scene .rs-line.quote{font-size:clamp(1.35rem,4.6vw,2.5rem); font-style:italic; font-weight:700}
+  .reveal-scene .rs-sub{margin-top:10px; font-size:clamp(.95rem,2.6vw,1.15rem); color:#e6dcc4}
+  .reveal-scene .rs-caption.swap .rs-line,
+  .reveal-scene .rs-caption.swap .rs-sub{animation:rsCaptionIn .65s cubic-bezier(.2,.8,.3,1) both}
+  @keyframes rsCaptionIn{from{opacity:0; transform:translateY(16px)}to{opacity:1; transform:translateY(0)}}
+  .reveal-scene .rs-skip{
+    position:absolute; z-index:4; right:16px;
+    bottom:calc(16px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    background:rgba(6,18,24,.78); color:#f7ead0; border:1.5px solid rgba(247,234,208,.6);
+    border-radius:999px; padding:10px 20px; font-weight:700; min-height:48px;
+  }
+  .reveal-scene .rs-skip:hover,.reveal-scene .rs-skip:focus-visible{border-color:#e8c87a; outline:none}
+  .reveal-scene .rs-progress{
+    position:absolute; left:0; right:0; top:0; height:4px; background:rgba(247,234,208,.16); z-index:4;
+  }
+  .reveal-scene .rs-progress span{
+    display:block; height:100%; width:0; background:#c0392b;
+  }
+  .reveal-scene.playing .rs-progress span{transition:width linear; width:100%}
+  @media (max-width:560px){
+    .reveal-scene .rs-suspect{right:-6vw; width:76vw; height:64dvh}
+    .reveal-scene.denial .rs-suspect{right:50%; width:84vw; height:60dvh}
+    .reveal-scene .rs-weapon-wrap{left:4vw; bottom:30dvh; width:44vw}
+    .reveal-scene .rs-caption{bottom:max(11dvh, calc(74px + env(safe-area-inset-bottom,0px)))}
+  }
+
   @media (max-width:900px){
     .hero{grid-template-columns:1fr}
     .hero-img{min-height:0; aspect-ratio:16/10; width:100%}
@@ -555,7 +683,17 @@
     #lightning{display:none}
     #turn-banner-fx.show{animation:none; opacity:1; transform:translate(-50%,0)}
     .reaction-bubble{animation:none; opacity:1; transform:translate(-50%,-100%)}
+    /* Cena de revelação sem movimento: cortes simples entre as legendas */
+    .reveal-scene .rs-room,.reveal-scene .rs-suspect,
+    .reveal-scene .rs-weapon-wrap{transition:opacity .2s ease !important; transform:none !important}
+    .reveal-scene.denial .rs-suspect{transform:translateX(50%) !important}
+    .reveal-scene .rs-flash,.reveal-scene .rs-muzzle{display:none}
+    .reveal-scene .rs-weapon,.reveal-scene.denial.show-suspect .rs-suspect,
+    .reveal-scene .rs-caption.swap .rs-line,
+    .reveal-scene .rs-caption.swap .rs-sub{animation:none !important}
     *{transition:none !important}
+    .reveal-scene .rs-room,.reveal-scene .rs-suspect,
+    .reveal-scene .rs-weapon-wrap{transition:opacity .2s ease !important}
   }
 </style>
 </head>
@@ -647,7 +785,7 @@
       <div class="step"><span class="num">3</span><h3>Alguém refuta</h3>
         <p>O próximo detetive que tiver uma dessas cartas é obrigado a mostrá-la só para você.</p></div>
       <div class="step"><span class="num">4</span><h3>Acuse e vença</h3>
-        <p>Elimine tudo no caderno. Quando só restar uma combinação, faça a acusação final.</p></div>
+        <p>Elimine tudo no caderno e faça a acusação final. Ao revelar a verdade, o culpado confessa em cena.</p></div>
     </div>
 
     <div class="suspects">
@@ -749,6 +887,7 @@
 </main>
 
 <div id="overlay-root"></div>
+<div id="reveal-root"></div>
 <div id="toast-root"></div>
 <div id="lightning" aria-hidden="true"></div>
 <div id="turn-banner-fx" aria-hidden="true"></div>
@@ -1037,6 +1176,7 @@ function toggleSfx(){
   sfxOn = !sfxOn;
   updateAudioButtons();
   if(sfxOn){ ensureAudio(); sndCard(); }
+  else cancelNarration();
 }
 /* Primeira interação libera o áudio (regra dos navegadores) */
 function firstInteractionAudio(){
@@ -1171,6 +1311,7 @@ function showTurnBanner(text){
   turnBannerTimer = setTimeout(function(){ el.classList.remove("show"); },2000);
 }
 function clearFx(){
+  cancelRevealScenes();
   Object.keys(walkVisual).forEach(function(k){
     if(walkVisual[k].timer) clearTimeout(walkVisual[k].timer);
   });
@@ -1393,6 +1534,283 @@ function maybeAiReaction(event,suggester,refuter){
     aiReact(bots[Math.floor(Math.random()*bots.length)],"Não fui eu!");
 }
 
+
+/* ================= Cena de revelação / confissão =================
+   "Foi [suspeito], com [arma], em [cômodo]" em tela cheia, com cara de
+   vídeo, montada na hora a partir das imagens já embutidas — serve para
+   as 324 combinações sem nenhum arquivo novo. A narração em português
+   usa speechSynthesis quando disponível e quando os efeitos estão
+   ligados; sem voz no aparelho, as legendas contam a cena sozinhas.
+   As cenas entram numa fila: negação e revelação nunca se atropelam,
+   e "Pular cena" encerra a atual sem travar o fluxo do jogo. */
+var SUSPECT_SCENE = {
+  "s-helena":{pitch:1.12,
+    confession:"Augusto silenciou minha música por anos. Naquela noite, eu fiz a casa inteira parar de tocar.",
+    denial:"Eu desafinei naquela noite, mas não matei Augusto. Procurem de novo, detetives."},
+  "s-braga":{pitch:0.72,
+    confession:"Ele me devia honra, dinheiro e respeito. Cobrei a dívida da única forma que ele entendia.",
+    denial:"Já vi guerra de verdade, e não foi assim. Não fui eu — revistem essa acusação."},
+  "s-vilela":{pitch:0.88,
+    confession:"Eu conhecia cada remédio e cada segredo daquela casa. Augusto virou um diagnóstico que eu encerrei.",
+    denial:"Como médico, eu salvaria Augusto se pudesse. Não fui eu, e o envelope vai provar."},
+  "s-marta":{pitch:1.02,
+    confession:"Trinta anos servindo nesta casa, invisível. Naquela noite, finalmente olharam para mim.",
+    denial:"Eu limpo esta casa há trinta anos, não mancho minhas mãos assim. Não fui eu!"},
+  "s-rafael":{pitch:0.95,
+    confession:"Ele ia mudar o testamento e me deixar sem nada. Eu só garanti o que já era meu por direito.",
+    denial:"Eu herdaria tudo, mas não sou um assassino. Vocês acusaram a pessoa errada."},
+  "s-iris":{pitch:1.08,
+    confession:"Vim atrás da matéria da minha vida. Augusto tentou calar a imprensa — e virou a manchete.",
+    denial:"Eu escrevo sobre crimes, não cometo nenhum. Não fui eu — confiram suas pistas."}
+};
+var WEAPON_SCENE = {
+  "w-castical":{phrase:"com o castiçal de prata", action:"act-swing"},
+  "w-adaga":{phrase:"com a adaga cerimonial", action:"act-slash"},
+  "w-revolver":{phrase:"com o revólver antigo", action:"act-recoil"},
+  "w-corda":{phrase:"com a corda de seda", action:"act-sway"},
+  "w-veneno":{phrase:"com o frasco de veneno", action:"act-glow"},
+  "w-chave":{phrase:"com a chave inglesa", action:"act-swing"}
+};
+var ROOM_SCENE = {
+  "r-biblioteca":"na Biblioteca", "r-escritorio":"no Escritório",
+  "r-galeria":"na Galeria de Arte", "r-jantar":"na Sala de Jantar",
+  "r-salao":"no Salão de Baile", "r-conserv":"no Conservatório",
+  "r-cozinha":"na Cozinha", "r-hall":"no Hall de Entrada",
+  "r-quarto":"no Quarto Principal"
+};
+var revealState = null;   /* cena tocando agora */
+var revealQueue = [];     /* próximas cenas/callbacks, em ordem */
+
+function cancelNarration(){
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+}
+/* Narração pt-BR opcional: nunca bloqueia a cena se não houver voz. */
+function speakLine(text,pitch,queueIt){
+  if(!sfxOn) return;
+  try{
+    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    if(!queueIt) speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = "pt-BR";
+    var voices = speechSynthesis.getVoices() || [];
+    var voice = null, i;
+    for(i=0;i<voices.length;i++)
+      if(/^pt[-_]BR/i.test(voices[i].lang||"")){ voice=voices[i]; break; }
+    if(!voice) for(i=0;i<voices.length;i++)
+      if(/^pt/i.test(voices[i].lang||"")){ voice=voices[i]; break; }
+    if(voice) u.voice = voice;
+    u.rate = 0.94;
+    u.pitch = pitch || 0.9;
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+function sndSceneThunder(){
+  if(!sfxOn) return;
+  noiseHit(1.7,"lowpass",340,55,0.22,0,sfxGain,0.5);
+  noiseHit(0.5,"lowpass",950,180,0.07,0.05,sfxGain,0.6);
+}
+function sndWeaponAction(weaponId){
+  if(!sfxOn) return;
+  if(weaponId==="w-revolver"){           /* tiro abafado pela chuva */
+    noiseHit(0.32,"lowpass",1600,120,0.26,0,sfxGain,0.7);
+    beep(58,0.5,"sine",0.12,0.02);
+  } else if(weaponId==="w-veneno"){      /* frasco e gotas */
+    beep(1180,0.16,"sine",0.04,0);
+    beep(880,0.2,"sine",0.045,0.22);
+    beep(1320,0.26,"sine",0.04,0.46);
+  } else if(weaponId==="w-corda"){       /* seda tensionando */
+    tone(320,0.8,"sawtooth",0.014,0,sfxGain,540);
+    sfxNoise(0.5,"bandpass",700,1600,0.05,0.1,1.4);
+  } else {                               /* movimento cortando o ar */
+    sfxNoise(0.34,"bandpass",500,2800,0.13,0,1.1);
+    sfxNoise(0.3,"bandpass",2400,600,0.1,0.42,1.1);
+  }
+}
+function queueScene(scene){
+  if(revealState){ revealQueue.push(scene); return; }
+  startScene(scene);
+}
+/* Roda fn só quando nenhuma cena estiver na tela (ex.: modal depois
+   da negação no aparelho de quem acusou online). */
+function whenSceneIdle(fn){
+  if(!revealState && !revealQueue.length){ fn(); return; }
+  revealQueue.push({kind:"callback", done:fn});
+}
+function cancelRevealScenes(){
+  revealQueue = [];
+  if(revealState) revealState.abandon();
+  cancelNarration();
+}
+function startScene(scene){
+  if(scene.kind==="callback"){
+    var cb = scene.done;
+    if(cb) cb();
+    if(revealQueue.length) startScene(revealQueue.shift());
+    return;
+  }
+  var root = $("reveal-root");
+  var suspect = CARDS[scene.suspect];
+  var weapon = CARDS[scene.weapon];
+  var room = CARDS[scene.room];
+  var info = SUSPECT_SCENE[scene.suspect] || {pitch:0.9,confession:"",denial:"Não fui eu!"};
+  var isDenial = scene.kind==="denial";
+  var total = REDUCED ? (isDenial?2600:6200) : (isDenial?3400:9800);
+
+  root.innerHTML =
+    '<div class="reveal-scene'+(isDenial?" denial":"")+'" role="dialog" aria-modal="true" '+
+      'aria-label="'+(isDenial?"O acusado nega o crime":"Revelação do culpado")+'">'+
+      '<img class="rs-room" src="'+room.img+'" alt="" />'+
+      '<div class="rs-shade"></div>'+
+      '<img class="rs-suspect" src="'+suspect.img+'" alt="Retrato de '+esc(suspect.name)+'" />'+
+      (isDenial ? "" :
+        '<div class="rs-weapon-wrap"><img class="rs-weapon '+
+          (WEAPON_SCENE[scene.weapon]||{}).action+'" src="'+weapon.img+
+          '" alt="'+esc(weapon.name)+'" /><span class="rs-muzzle"></span></div>')+
+      '<div class="rs-flash"></div><div class="rs-blackout"></div>'+
+      '<div class="rs-progress"><span></span></div>'+
+      '<div class="rs-caption" aria-live="polite">'+
+        '<div class="rs-kicker"></div><div class="rs-line"></div><div class="rs-sub"></div>'+
+      '</div>'+
+      '<button type="button" class="rs-skip">Pular cena</button>'+
+    '</div>';
+  var el = root.querySelector(".reveal-scene");
+  var caption = el.querySelector(".rs-caption");
+  var kicker = el.querySelector(".rs-kicker");
+  var line = el.querySelector(".rs-line");
+  var sub = el.querySelector(".rs-sub");
+  var timers = [];
+  var finished = false;
+
+  /* Abaixa a trilha para a narração respirar; restaura no fim. */
+  var prevMusicGain = null;
+  try{
+    if(musicGain){
+      prevMusicGain = musicGain.gain.value;
+      musicGain.gain.setTargetAtTime(0.32, audioCtx.currentTime, 0.25);
+    }
+  }catch(e){}
+
+  function setCaption(k,text,subText,quote){
+    kicker.textContent = k || "";
+    line.textContent = text || "";
+    line.classList.toggle("quote", !!quote);
+    sub.textContent = subText || "";
+    caption.classList.remove("swap");
+    void caption.offsetWidth;
+    caption.classList.add("swap");
+  }
+  function lightning(){
+    if(REDUCED) return;
+    var f = el.querySelector(".rs-flash");
+    if(!f) return;
+    f.classList.remove("go");
+    void f.offsetWidth;
+    f.classList.add("go");
+  }
+  function at(ms,fn){ timers.push(setTimeout(fn, REDUCED ? Math.round(ms*0.63) : ms)); }
+  function cleanup(){
+    timers.forEach(clearTimeout);
+    document.removeEventListener("keydown",onKey);
+    cancelNarration();
+    try{
+      if(musicGain && prevMusicGain!==null)
+        musicGain.gain.setTargetAtTime(prevMusicGain, audioCtx.currentTime, 0.25);
+    }catch(e){}
+    root.innerHTML = "";
+    revealState = null;
+  }
+  function finish(){
+    if(finished) return;
+    finished = true;
+    var done = scene.done;
+    cleanup();
+    if(done) done();
+    if(revealQueue.length) startScene(revealQueue.shift());
+  }
+  function onKey(ev){ if(ev.key==="Escape") finish(); }
+  revealState = { abandon:function(){ finished=true; cleanup(); } };
+  el.querySelector(".rs-skip").addEventListener("click",finish);
+  document.addEventListener("keydown",onKey);
+  var skipBtn = el.querySelector(".rs-skip");
+  if(skipBtn) skipBtn.focus();
+  var bar = el.querySelector(".rs-progress span");
+  if(bar){
+    bar.style.transitionDuration = total+"ms";
+    requestAnimationFrame(function(){ el.classList.add("playing"); });
+  }
+
+  if(isDenial){
+    /* Negação curta do acusado — só usa a acusação pública, nunca a
+       solução verdadeira, e roda antes da eliminação. */
+    el.classList.add("show-room");
+    setCaption("A acusação",
+      suspect.name,
+      (scene.accuserName ? scene.accuserName+" acusou: " : "Acusação: ")+
+        suspect.name+", "+(WEAPON_SCENE[scene.weapon]||{}).phrase+", "+
+        (ROOM_SCENE[scene.room]||("em "+room.name))+".");
+    at(650,function(){
+      el.classList.add("show-suspect","lit");
+      setCaption("O acusado responde","“Não fui eu.”","");
+      speakLine(info.denial, info.pitch, false);
+    });
+    at(1900,function(){
+      setCaption("O acusado responde","“"+info.denial+"”","",true);
+    });
+  } else {
+    setCaption("Mansão Aurora · a verdade","Naquela noite…","");
+    at(350,function(){
+      el.classList.add("show-room");
+      lightning();
+      sndSceneThunder();
+    });
+    at(1500,function(){
+      el.classList.add("show-suspect");
+      setCaption("A verdade no envelope","Foi…","");
+      speakLine("Foi "+suspect.name+", "+
+        (WEAPON_SCENE[scene.weapon]||{}).phrase+", "+
+        (ROOM_SCENE[scene.room]||("em "+room.name))+".", info.pitch, false);
+      speakLine(info.confession, info.pitch, true);
+    });
+    at(2800,function(){
+      el.classList.add("lit");
+      setCaption("O culpado",suspect.name,suspect.sub);
+      buzz("accuse");
+    });
+    at(4400,function(){
+      el.classList.add("show-weapon");
+      var muzzle = el.querySelector(".rs-muzzle");
+      if(scene.weapon==="w-revolver" && muzzle) muzzle.classList.add("go");
+      setCaption("A arma","…"+(WEAPON_SCENE[scene.weapon]||{}).phrase,weapon.sub);
+      sndWeaponAction(scene.weapon);
+    });
+    at(6000,function(){
+      el.classList.add("room-close");
+      setCaption("O lugar","…"+(ROOM_SCENE[scene.room]||("em "+room.name))+".",room.sub);
+      lightning();
+      sndSceneThunder();
+      if(!REDUCED){
+        at(620,function(){ el.classList.add("blackout"); });
+        at(1010,function(){ el.classList.remove("blackout"); });
+      }
+    });
+    at(7400,function(){
+      el.classList.add("confess");
+      setCaption("A confissão","“"+info.confession+"”","— "+suspect.name+", "+suspect.sub,true);
+    });
+  }
+  timers.push(setTimeout(finish,total));
+}
+/* Revelação da solução (fim da partida, para todos ao mesmo tempo). */
+function playRevealScene(solution,done){
+  if(!solution){ if(done) done(); return; }
+  queueScene({kind:"reveal", suspect:solution.suspect,
+    weapon:solution.weapon, room:solution.room, done:done});
+}
+/* Negação do acusado numa acusação errada, antes da eliminação. */
+function playDenialScene(suspectId,weaponId,roomId,accuserName,done){
+  queueScene({kind:"denial", suspect:suspectId, weapon:weaponId,
+    room:roomId, accuserName:accuserName, done:done});
+}
 
 function toast(msg){
   var root=$("toast-root"); root.innerHTML="";
@@ -2274,6 +2692,17 @@ function resolveAccusation(p,suspectId,weaponId,roomId){
     gameOver(p,"accusation");
     return;
   }
+  /* Acusação errada: o acusado nega em cena curta (para todo mundo na
+     sala, só com os dados públicos da acusação) e só depois é eliminado. */
+  if(isHostOnline())
+    broadcastToGuests({type:"accuse-denied",accuserIdx:p.idx,
+      suspect:suspectId,weapon:weaponId,room:roomId});
+  playDenialScene(suspectId,weaponId,roomId,p.name,function(){
+    eliminateAfterWrongAccusation(p);
+  });
+}
+function eliminateAfterWrongAccusation(p){
+  if(!G) return;
   p.eliminated=true;
   addLog("A acusação de <strong>"+esc(p.name)+"</strong> estava <strong>errada</strong>. Fora da investigação!", true);
   renderPlayers(); renderBoard();
@@ -2302,6 +2731,8 @@ function resolveAccusation(p,suspectId,weaponId,roomId){
 }
 
 function gameOver(winner,how){
+  if(!G || G.endStarted) return;
+  G.endStarted=true;
   G.over=true; G.winner=winner; G.phase="over"; G.overHow=how;
   if(timerInt) clearInterval(timerInt);
   G.elapsed=Math.floor((Date.now()-G.startedAt)/1000);
@@ -2323,19 +2754,29 @@ function gameOver(winner,how){
     title="O caso escapou…";
     body="Nenhum investigador humano restou na disputa. O envelope guardava o seguinte:";
   }
-  setTimeout(function(){
-    if(localWon){ sndWin(); buzz("win"); }
-    else { sndLose(); buzz("lose"); }
-  },620);
   if(how==="last" && winner) body+=" Todos os outros detetives erraram suas acusações e saíram da disputa.";
   if(!isGuestOnline())
     addLog(winner?("<strong>"+esc(winner.name)+"</strong> venceu o caso "+esc(G.code)+"."):"O caso "+esc(G.code)+" terminou sem vencedor humano.", true);
   setStatus(title,"Caso "+G.code,body);
   setActions('<button type="button" class="primary-btn" id="again-btn">Jogar novo caso</button>');
+  var againBtn=$("again-btn");
+  if(againBtn) againBtn.addEventListener("click",backToSetup);
+  updateReactionBar();
+  /* O estado final (com a solução) vai para a sala ANTES da cena, para
+     todos os aparelhos abrirem a revelação ao mesmo tempo. A solução
+     só entra no snapshot com G.over — nunca antes do fim. */
+  if(isHostOnline()) syncBroadcastNow();
 
   var resultText = winner && isLocalHuman(winner) && G.mode!=="local"
     ? "Resolvi o caso "+G.code+" da Mansão Aurora em "+winner.turnsTaken+" turnos ("+fmtTime(G.elapsed)+")! Quem aí resolve em menos?"
     : "Joguei o caso "+G.code+" da Mansão Aurora e não foi dessa vez. Quem topa a próxima partida?";
+  var endSeq=G.id;
+  playRevealScene(s,function(){
+  if(!G || G.id!==endSeq) return;
+  setTimeout(function(){
+    if(localWon){ sndWin(); buzz("win"); }
+    else { sndLose(); buzz("lose"); }
+  },250);
   var endModal=showModal(
     '<div class="big-emoji-free">'+(winner&&winner.isHuman?"★":"✕")+'</div>'+
     '<h2>'+esc(title)+'</h2><p>'+body+'</p>'+
@@ -2354,10 +2795,8 @@ function gameOver(winner,how){
   $("copy-result-btn").addEventListener("click",function(){ copyText(resultText,"Resultado copiado. Cole no grupo para comparar!"); });
   if($("replay-code-btn"))
     $("replay-code-btn").addEventListener("click",function(){ closeModal(); restartSame(); });
-  if(isHostOnline()) syncBroadcastNow();
   $("new-game-btn").addEventListener("click",function(){ closeModal(); backToSetup(); });
-  var again=$("again-btn");
-  if(again) again.addEventListener("click",backToSetup);
+  });
 }
 function restartSame(){
   var mode=G.mode;
@@ -2509,6 +2948,10 @@ function openRules(){
     '<li><strong>Ninguém refutou?</strong> Se você também não tem aquelas cartas, elas estão no envelope. Acuse!</li>'+
     '<li><strong>Acusação final:</strong> pode ser feita em qualquer momento da sua vez. Acertou os três, venceu. '+
     'Errou, está fora da disputa — mas continua mostrando cartas nas sugestões dos outros.</li>'+
+    '<li><strong>A revelação:</strong> quando o caso termina, uma cena em tela cheia mostra a verdade — '+
+    '“Foi tal pessoa, com tal arma, em tal lugar” — com o culpado confessando o crime, narrado em português '+
+    'quando os efeitos estão ligados. Se a acusação estiver errada, o acusado aparece negando antes da eliminação. '+
+    'Dá para pular a cena a qualquer momento.</li>'+
     '<li><strong>Mesmo cômodo:</strong> para sugerir de novo do mesmo lugar, você precisa sair e voltar em outro turno.</li>'+
     '<li><strong>Áudio:</strong> a trilha de suspense com chuva e trovões distantes e os efeitos de cada ação '+
     '(dado, passos, porta, carta, sugestão, acusação) podem ser ligados e desligados nos botões '+
@@ -3441,15 +3884,27 @@ function guestOnMessage(msg,source){
         toast("Carta mostrada em segredo para "+msg.suggesterName+".");
       });
     });
+  } else if(msg.type==="accuse-denied" && G &&
+            CARDS[msg.suspect] && CARDS[msg.weapon] && CARDS[msg.room]){
+    /* Negação do acusado para toda a sala, antes da eliminação. Só
+       carrega a acusação pública — a solução continua secreta. */
+    sndAccuse();
+    buzz("accuse");
+    var accuser=G.players[msg.accuserIdx];
+    playDenialScene(msg.suspect,msg.weapon,msg.room,
+      accuser ? accuser.name : null, null);
   } else if(msg.type==="accuse-wrong" && G){
-    setTimeout(function(){ if(G && !G.over){ sndLose(); buzz("lose"); } },620);
-    showModal(
-      '<h2>Acusação errada</h2>'+
-      '<p>O envelope não continha essa combinação. Você está fora da disputa — '+
-      'mas continua no jogo mostrando cartas quando os outros fizerem sugestões.</p>'+
-      '<div class="modal-actions"><button type="button" class="primary-btn" id="guest-wrong-ok">Continuar assistindo</button></div>'
-    );
-    $("guest-wrong-ok").addEventListener("click",closeModal);
+    whenSceneIdle(function(){
+      if(!G || G.over) return;
+      setTimeout(function(){ if(G && !G.over){ sndLose(); buzz("lose"); } },250);
+      showModal(
+        '<h2>Acusação errada</h2>'+
+        '<p>O envelope não continha essa combinação. Você está fora da disputa — '+
+        'mas continua no jogo mostrando cartas quando os outros fizerem sugestões.</p>'+
+        '<div class="modal-actions"><button type="button" class="primary-btn" id="guest-wrong-ok">Continuar assistindo</button></div>'
+      );
+      $("guest-wrong-ok").addEventListener("click",closeModal);
+    });
   } else if(msg.type==="chat"){
     if(!G || msg.name!==G.players[NET.myIdx].name) sndChat();
     NET.chat.push({name:msg.name,text:msg.text});
@@ -3760,6 +4215,13 @@ function showTab(name){
   if(name==="chat") renderChat();
 }
 function init(){
+  /* Aquece a lista de vozes para a narração da revelação, se houver. */
+  try{
+    if(window.speechSynthesis){
+      speechSynthesis.getVoices();
+      speechSynthesis.onvoiceschanged=function(){ speechSynthesis.getVoices(); };
+    }
+  }catch(e){}
   renderSuspects();
   renderReactionBar();
   setMode("online");
