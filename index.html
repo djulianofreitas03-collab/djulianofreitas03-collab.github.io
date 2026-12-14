@@ -394,6 +394,133 @@
   .audio-row .ghost-btn{flex:1 1 150px}
   .audio-note{color:var(--muted); font-size:.84rem; margin:8px 0 0}
 
+  /* ---------- Animações, vibração e reações ---------- */
+  .reactions{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 10px}
+  .reactions-lbl{font-weight:700; font-size:.85rem; color:var(--muted); margin-right:2px}
+  .reaction-btn{
+    background:var(--panel); color:var(--ink); border:1.5px solid var(--line);
+    border-radius:999px; padding:7px 12px; font-weight:600; font-size:.86rem; min-height:40px;
+    transition:transform .12s ease, border-color .12s ease, opacity .12s ease;
+  }
+  .reaction-btn:hover{border-color:var(--amber)}
+  .reaction-btn:active{transform:scale(.94)}
+  .reaction-btn:disabled{opacity:.45}
+  .player-chip{transition:border-color .25s ease, background .25s ease}
+  .player-chip.current{animation:chipPulse 1.7s ease-in-out infinite}
+  @keyframes chipPulse{
+    0%,100%{box-shadow:0 0 0 0 rgba(224,168,60,0)}
+    50%{box-shadow:0 0 0 5px rgba(224,168,60,.32)}
+  }
+  .cell.reachable{animation:reachablePulse 1.45s ease-in-out infinite}
+  @keyframes reachablePulse{
+    0%,100%{box-shadow:inset 0 0 0 3px var(--amber), 0 0 0 2px var(--amber-soft)}
+    50%{box-shadow:inset 0 0 0 3px var(--amber), 0 0 14px 3px rgba(224,168,60,.55)}
+  }
+  .cell.room-enter{animation:roomEnter 1.3s ease-out}
+  @keyframes roomEnter{
+    0%{filter:brightness(1.55); box-shadow:inset 0 0 0 4px #fff, 0 0 22px 6px rgba(224,168,60,.75)}
+    100%{filter:brightness(1); box-shadow:inset 0 0 0 2px rgba(6,18,24,.55)}
+  }
+  .cell .pawn-dot.walking{animation:pawnHop .36s ease-in-out infinite; z-index:2}
+  @keyframes pawnHop{
+    0%,100%{transform:translateY(0) scale(1.08)}
+    50%{transform:translateY(-5px) scale(1.16)}
+  }
+  .dice.rolling{animation:diceTumble .74s cubic-bezier(.3,.7,.4,1)}
+  @keyframes diceTumble{
+    0%{transform:rotate(0) translateY(0) scale(1)}
+    18%{transform:rotate(-22deg) translateY(-9px) scale(1.1)}
+    38%{transform:rotate(16deg) translateY(2px) scale(.96)}
+    58%{transform:rotate(-13deg) translateY(-7px) scale(1.08)}
+    78%{transform:rotate(8deg) translateY(1px) scale(.98)}
+    100%{transform:rotate(0) translateY(0) scale(1)}
+  }
+  .dice.settled{animation:diceSettle .34s ease-out}
+  @keyframes diceSettle{
+    0%{transform:scale(1.22) rotate(-4deg)}
+    60%{transform:scale(.96)}
+    100%{transform:scale(1)}
+  }
+  .modal{animation:modalIn .34s cubic-bezier(.2,.8,.3,1)}
+  @keyframes modalIn{
+    from{opacity:0; transform:translateY(16px) scale(.975)}
+    to{opacity:1; transform:translateY(0) scale(1)}
+  }
+  .reveal-card{perspective:760px}
+  .reveal-card .card{animation:cardFlip .78s cubic-bezier(.2,.75,.3,1) both; transform-origin:50% 50%}
+  .solution-row{perspective:760px}
+  .solution-row .card{animation:cardFlip .8s cubic-bezier(.2,.75,.3,1) both}
+  .solution-row .card:nth-child(1){animation-delay:.35s}
+  .solution-row .card:nth-child(2){animation-delay:1.1s}
+  .solution-row .card:nth-child(3){animation-delay:1.85s}
+  @keyframes cardFlip{
+    0%{opacity:0; transform:rotateY(88deg) translateY(12px) scale(.92)}
+    55%{opacity:1; transform:rotateY(-9deg) translateY(-3px) scale(1.02)}
+    100%{opacity:1; transform:rotateY(0) translateY(0) scale(1)}
+  }
+  .cinematic .big-emoji-free{animation:starPop .7s cubic-bezier(.2,.9,.3,1.4) both}
+  @keyframes starPop{
+    0%{opacity:0; transform:scale(.3) rotate(-24deg)}
+    100%{opacity:1; transform:scale(1) rotate(0)}
+  }
+  .hand-cards.deal-in .card{animation:cardDeal .52s cubic-bezier(.2,.8,.3,1) both}
+  .hand-cards.deal-in .card:nth-child(2){animation-delay:.09s}
+  .hand-cards.deal-in .card:nth-child(3){animation-delay:.18s}
+  .hand-cards.deal-in .card:nth-child(4){animation-delay:.27s}
+  @keyframes cardDeal{
+    from{opacity:0; transform:translateY(14px) rotate(-2.5deg)}
+    to{opacity:1; transform:translateY(0) rotate(0)}
+  }
+  #lightning{
+    position:fixed; inset:0; pointer-events:none; z-index:45; opacity:0;
+    background:radial-gradient(ellipse at 50% -10%, rgba(215,233,255,.95), rgba(165,195,235,.42) 46%, transparent 76%);
+  }
+  #lightning.flash{animation:lightningFlash .85s ease-out}
+  @keyframes lightningFlash{
+    0%{opacity:0} 12%{opacity:.2} 30%{opacity:.05} 48%{opacity:.14} 100%{opacity:0}
+  }
+  #turn-banner-fx{
+    position:fixed; left:50%; top:15%; z-index:65; pointer-events:none; opacity:0;
+    transform:translate(-50%,-10px); max-width:92vw; text-align:center;
+    background:var(--ink); color:var(--panel); border:2px solid var(--amber);
+    border-radius:999px; padding:11px 24px; box-shadow:var(--shadow);
+    font-family:"Playfair Display",Georgia,serif; font-weight:800; font-size:1.22rem;
+  }
+  #turn-banner-fx.show{animation:turnBanner 1.95s ease both}
+  @keyframes turnBanner{
+    0%{opacity:0; transform:translate(-50%,-16px) scale(.93)}
+    14%{opacity:1; transform:translate(-50%,0) scale(1.02)}
+    22%{transform:translate(-50%,0) scale(1)}
+    78%{opacity:1; transform:translate(-50%,0)}
+    100%{opacity:0; transform:translate(-50%,-8px)}
+  }
+  .reaction-bubble{
+    position:fixed; z-index:66; pointer-events:none; max-width:72vw; text-align:center;
+    background:var(--panel); color:var(--ink); border:2.5px solid var(--bubble-color,var(--amber));
+    border-radius:16px; padding:7px 13px 8px; box-shadow:var(--shadow);
+    font-weight:700; font-size:.94rem; line-height:1.25;
+    animation:bubbleFloat 2.75s ease both;
+  }
+  .reaction-bubble .who{display:block; font-size:.68rem; font-weight:600; color:var(--muted); margin-bottom:1px}
+  .reaction-bubble::after{
+    content:""; position:absolute; left:50%; bottom:-8px; width:12px; height:12px;
+    background:var(--panel); transform:translateX(-50%) rotate(45deg);
+    border-right:2.5px solid var(--bubble-color,var(--amber));
+    border-bottom:2.5px solid var(--bubble-color,var(--amber));
+  }
+  @keyframes bubbleFloat{
+    0%{opacity:0; transform:translate(-50%,calc(-100% + 10px)) scale(.78)}
+    11%{opacity:1; transform:translate(-50%,-100%) scale(1.06)}
+    18%{transform:translate(-50%,-100%) scale(1)}
+    76%{opacity:1; transform:translate(-50%,calc(-100% - 13px))}
+    100%{opacity:0; transform:translate(-50%,calc(-100% - 26px))}
+  }
+  body.visual-pulse .board-frame, body.visual-pulse .topbar{animation:visualPulse .6s ease}
+  @keyframes visualPulse{
+    0%,100%{box-shadow:var(--shadow)}
+    35%{box-shadow:0 0 0 7px rgba(224,168,60,.6), var(--shadow)}
+  }
+
   @media (max-width:900px){
     .hero{grid-template-columns:1fr}
     .hero-img{min-height:0; aspect-ratio:16/10; width:100%}
@@ -416,9 +543,18 @@
     .board-frame{padding:8px; border-radius:16px}
     .board{gap:4px}
     .card{flex-basis:calc(50% - 5px); max-width:none}
+    .reactions-lbl{flex:1 1 100%}
+    .reaction-btn{flex:1 1 calc(33.333% - 6px); padding:7px 5px; font-size:.8rem; min-height:44px}
+    #turn-banner-fx{top:11%; font-size:1.05rem; padding:9px 18px}
   }
   @media (prefers-reduced-motion:reduce){
-    .dice.rolling{animation:none}
+    .dice.rolling,.dice.settled,.player-chip.current,.cell.reachable,.cell.room-enter,
+    .cell .pawn-dot.walking,.modal,.reveal-card .card,.solution-row .card,
+    .cinematic .big-emoji-free,.hand-cards.deal-in .card,#lightning.flash,
+    body.visual-pulse .board-frame,body.visual-pulse .topbar{animation:none}
+    #lightning{display:none}
+    #turn-banner-fx.show{animation:none; opacity:1; transform:translate(-50%,0)}
+    .reaction-bubble{animation:none; opacity:1; transform:translate(-50%,-100%)}
     *{transition:none !important}
   }
 </style>
@@ -497,8 +633,9 @@
         <div class="audio-row" role="group" aria-label="Áudio do jogo">
           <button type="button" class="ghost-btn" id="music-btn-setup" aria-pressed="true">Música: ligada</button>
           <button type="button" class="ghost-btn" id="sfx-btn-setup" aria-pressed="true">Efeitos: ligados</button>
+          <button type="button" class="ghost-btn" id="vibrate-btn-setup" aria-pressed="true">Vibração: ligada</button>
         </div>
-        <p class="audio-note">A trilha de suspense, a chuva e os trovões distantes começam no seu primeiro toque na tela.</p>
+        <p class="audio-note">A trilha de suspense, a chuva e os trovões distantes começam no seu primeiro toque na tela. A vibração avisa a sua vez, a acusação final e o fim da partida, onde o aparelho suporta.</p>
       </div>
     </div>
 
@@ -551,6 +688,7 @@
         <button type="button" class="ghost-btn" id="copy-code-btn">Copiar convite da sala</button>
         <button type="button" class="ghost-btn" id="music-btn" aria-pressed="true">Música: ligada</button>
         <button type="button" class="ghost-btn" id="sfx-btn" aria-pressed="true">Efeitos: ligados</button>
+        <button type="button" class="ghost-btn" id="vibrate-btn" aria-pressed="true">Vibração: ligada</button>
         <button type="button" class="ghost-btn" id="rules-btn">Regras</button>
         <button type="button" class="ghost-btn" id="new-case-btn">Novo caso</button>
       </div>
@@ -559,6 +697,7 @@
     <div class="game-grid">
       <div class="board-col">
         <div class="players-row" id="players-row"></div>
+        <div class="reactions" id="reactions" role="group" aria-label="Reações rápidas"></div>
         <div class="board-frame">
           <div class="board" id="board" role="group" aria-label="Tabuleiro da Mansão Aurora"></div>
         </div>
@@ -611,6 +750,9 @@
 
 <div id="overlay-root"></div>
 <div id="toast-root"></div>
+<div id="lightning" aria-hidden="true"></div>
+<div id="turn-banner-fx" aria-hidden="true"></div>
+<div id="reaction-layer" aria-hidden="true"></div>
 
 <script>
 "use strict";
@@ -834,8 +976,9 @@ function musicTick(){
 }
 function thunder(){
   if(!musicOn || !audioCtx) return;
-  noiseHit(2.8,"lowpass",420,70,0.11,0,musicGain,0.4);
-  noiseHit(1.6,"lowpass",260,55,0.08,0.35,musicGain,0.4);
+  flashLightning();
+  noiseHit(2.8,"lowpass",420,70,0.11,0.3,musicGain,0.4);
+  noiseHit(1.6,"lowpass",260,55,0.08,0.65,musicGain,0.4);
 }
 function scheduleThunder(){
   if(thunderTimer) clearTimeout(thunderTimer);
@@ -960,6 +1103,296 @@ function sndTurn(){ beep(880,0.5,"sine",0.035,0); beep(1318.5,0.4,"sine",0.018,0
 function sndTick(){ sfxNoise(0.05,"bandpass",2200,1400,0.06,0,2); }
 function sndJoin(){ beep(587.33,0.25,"sine",0.045,0); beep(880,0.35,"sine",0.045,0.13); }
 function sndChat(){ beep(1046.5,0.14,"sine",0.03,0); }
+function sndReaction(){ beep(784,0.12,"sine",0.04,0); beep(1174.7,0.18,"sine",0.035,0.09); }
+function sndStepTick(){
+  sfxNoise(0.08,"lowpass",400,150,0.13,0,0.6);
+  beep(84,0.09,"sine",0.04,0);
+}
+
+/* ================= Animações, vibração e reações =================
+   Camada só visual/tátil: o estado da partida muda na hora (a lógica de
+   turnos nunca espera uma animação) e os efeitos acompanham por cima.
+   Com prefers-reduced-motion, dado e peão vão direto ao resultado. */
+var REACTIONS = ["Suspeito de você","Boa pista!","Não fui eu!","Hmm...","Quase lá...","Boa jogada!"];
+var vibrateOn = true;
+var reactionCooldownUntil = 0, lastAiReactionAt = 0;
+var walkVisual = {};        /* idx -> {path:[nós], step:n, timer} só para exibição */
+var roomHighlightNode = null, roomHighlightTimer = null;
+var turnBannerTimer = null, diceSpinTimer = null, diceSpinToken = 0;
+var lastHandAnimKey = null;
+
+function visualPulse(){
+  document.body.classList.remove("visual-pulse");
+  void document.body.offsetWidth;
+  document.body.classList.add("visual-pulse");
+  setTimeout(function(){ document.body.classList.remove("visual-pulse"); },650);
+}
+/* Padrões curtos e distintos; onde não há navigator.vibrate (ex.: Safari
+   no iPhone), um pulso visual equivalente avisa sem quebrar nada. */
+function buzz(kind){
+  if(!vibrateOn) return;
+  var patterns = {
+    turn:[70], accuse:[90,50,90], win:[80,60,80,60,210],
+    lose:[230], refute:[55,45,55], card:[45]
+  };
+  var did = false;
+  if(navigator.vibrate){
+    try{ did = navigator.vibrate(patterns[kind] || [50]); }catch(e){ did = false; }
+  }
+  if(!did) visualPulse();
+}
+function updateVibrateButtons(){
+  ["vibrate-btn","vibrate-btn-setup"].forEach(function(id){
+    var el = $(id); if(!el) return;
+    el.textContent = "Vibração: "+(vibrateOn ? "ligada" : "desligada");
+    el.setAttribute("aria-pressed", vibrateOn ? "true" : "false");
+  });
+}
+function toggleVibrate(){
+  vibrateOn = !vibrateOn;
+  updateVibrateButtons();
+  if(vibrateOn) buzz("card");
+}
+function flashLightning(){
+  if(REDUCED) return;
+  var el = $("lightning"); if(!el) return;
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(function(){ el.classList.remove("flash"); },900);
+}
+function showTurnBanner(text){
+  var el = $("turn-banner-fx"); if(!el) return;
+  el.textContent = text;
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+  if(turnBannerTimer) clearTimeout(turnBannerTimer);
+  turnBannerTimer = setTimeout(function(){ el.classList.remove("show"); },2000);
+}
+function clearFx(){
+  Object.keys(walkVisual).forEach(function(k){
+    if(walkVisual[k].timer) clearTimeout(walkVisual[k].timer);
+  });
+  walkVisual = {};
+  roomHighlightNode = null;
+  if(roomHighlightTimer) clearTimeout(roomHighlightTimer);
+  if(turnBannerTimer) clearTimeout(turnBannerTimer);
+  diceSpinToken++;
+  if(diceSpinTimer) clearInterval(diceSpinTimer);
+  var layer = $("reaction-layer"); if(layer) layer.innerHTML = "";
+  var banner = $("turn-banner-fx"); if(banner) banner.classList.remove("show");
+  lastHandAnimKey = null;
+}
+/* Caminho casa por casa entre dois nós do tabuleiro (BFS). */
+function bfsPath(from,to){
+  if(from===to) return [from];
+  var prev = {}; prev[from] = null;
+  var queue = [from];
+  while(queue.length){
+    var cur = queue.shift();
+    var ns = neighbors(cur);
+    for(var i=0;i<ns.length;i++){
+      if(prev[ns[i]]===undefined){
+        prev[ns[i]] = cur;
+        if(ns[i]===to){
+          var path = [to], at = to;
+          while(prev[at]!==null){ at = prev[at]; path.unshift(at); }
+          return path;
+        }
+        queue.push(ns[i]);
+      }
+    }
+  }
+  return [from,to];
+}
+function displayPos(p){
+  var w = walkVisual[p.idx];
+  return w ? w.path[w.step] : p.pos;
+}
+function highlightRoomIf(nodeId){
+  if(!roomOfNode(nodeId)) return;
+  roomHighlightNode = nodeId;
+  if(roomHighlightTimer) clearTimeout(roomHighlightTimer);
+  roomHighlightTimer = setTimeout(function(){
+    roomHighlightNode = null;
+    if(G) renderBoard();
+  },1350);
+  renderBoard();
+}
+/* Peão andando casa por casa. Não bloqueia nada: p.pos já é o destino e
+   walkVisual só decide onde o peão é desenhado até chegar. Se outra
+   animação começar ou a partida trocar, esta é cancelada sem travar. */
+function animateWalk(p,from,to,done){
+  var old = walkVisual[p.idx];
+  if(old && old.timer) clearTimeout(old.timer);
+  delete walkVisual[p.idx];
+  if(from===to || REDUCED || !G){
+    if(from!==to) sndSteps();
+    renderBoard();
+    highlightRoomIf(to);
+    if(done) done();
+    return;
+  }
+  var path = bfsPath(from,to);
+  if(path.length<2){ renderBoard(); if(done) done(); return; }
+  var w = {path:path, step:0, timer:null};
+  walkVisual[p.idx] = w;
+  renderBoard();
+  var stepMs = path.length>5 ? 150 : 190;
+  function advance(){
+    if(!G || walkVisual[p.idx]!==w) return;
+    w.step++;
+    sndStepTick();
+    if(w.step>=path.length-1){
+      delete walkVisual[p.idx];
+      renderBoard();
+      highlightRoomIf(to);
+      if(done) done();
+      return;
+    }
+    renderBoard();
+    w.timer = setTimeout(advance,stepMs);
+  }
+  w.timer = setTimeout(advance,stepMs);
+}
+/* Dado girando na tela de quem só está assistindo (online): gira até o
+   resultado sincronizado chegar, ou assenta no valor recebido. */
+function animateDiceDisplay(finalValue){
+  var token = ++diceSpinToken;
+  if(diceSpinTimer) clearInterval(diceSpinTimer);
+  var face = $("dice-face");
+  if(!face || REDUCED) return;
+  face.classList.add("rolling");
+  var ticks = 0;
+  diceSpinTimer = setInterval(function(){
+    if(token!==diceSpinToken){ clearInterval(diceSpinTimer); return; }
+    var f = $("dice-face");
+    if(!f){ clearInterval(diceSpinTimer); return; }
+    ticks++;
+    if(finalValue && ticks>=9){
+      clearInterval(diceSpinTimer);
+      f.outerHTML = diceHTML(finalValue,"settled");
+      return;
+    }
+    if(!finalValue && ticks>=42){ clearInterval(diceSpinTimer); return; }
+    f.outerHTML = diceHTML(1+Math.floor(Math.random()*6),"rolling");
+  },68);
+}
+
+/* ---------- Reações rápidas ---------- */
+function renderReactionBar(){
+  var box = $("reactions"); if(!box) return;
+  box.innerHTML = '<span class="reactions-lbl">Reagir</span>' + REACTIONS.map(function(phrase,i){
+    return '<button type="button" class="reaction-btn" data-reaction="'+i+'">'+esc(phrase)+'</button>';
+  }).join("");
+  box.querySelectorAll("[data-reaction]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      sendReaction(Number(btn.getAttribute("data-reaction")));
+    });
+  });
+  updateReactionBar();
+}
+function myReactionPlayer(){
+  if(!G || G.over) return null;
+  if(G.mode==="online") return G.players[NET.myIdx];
+  if(G.mode==="local"){
+    var cur = G.players[G.current];
+    return cur.isHuman ? cur : null;
+  }
+  return G.players[0];
+}
+function updateReactionBar(){
+  var box = $("reactions"); if(!box) return;
+  var can = !!myReactionPlayer() && Date.now()>=reactionCooldownUntil;
+  box.querySelectorAll("[data-reaction]").forEach(function(btn){
+    btn.disabled = !can;
+  });
+}
+function showReactionBubble(p,phrase){
+  var layer = $("reaction-layer"); if(!layer) return;
+  layer.querySelectorAll('[data-bubble-idx="'+p.idx+'"]').forEach(function(b){
+    b.parentNode.removeChild(b);
+  });
+  var x = window.innerWidth/2, y = 110;
+  var chip = document.querySelector('.player-chip[data-player-idx="'+p.idx+'"]');
+  if(chip){
+    var r = chip.getBoundingClientRect();
+    if(r.bottom>0 && r.top<window.innerHeight){ x = r.left + r.width/2; y = r.top - 8; }
+  }
+  x = Math.max(82, Math.min(window.innerWidth-82, x));
+  y = Math.max(96, y);
+  var b = document.createElement("div");
+  b.className = "reaction-bubble";
+  b.setAttribute("data-bubble-idx", p.idx);
+  b.style.left = x+"px";
+  b.style.top = y+"px";
+  b.style.setProperty("--bubble-color", p.color);
+  b.innerHTML = '<span class="who">'+esc(p.name)+'</span>'+esc(phrase);
+  layer.appendChild(b);
+  setTimeout(function(){ if(b.parentNode) b.parentNode.removeChild(b); },2800);
+}
+/* Mostra a reação: balão sobre o jogador e, conforme o modo, registro
+   do caso e/ou conversa da sala. Nunca carrega informação privada:
+   só o índice do jogador e o índice da frase pública. */
+function showReaction(p,phrase,opts){
+  opts = opts || {};
+  showReactionBubble(p,phrase);
+  if(opts.log) addLog("<strong>"+esc(p.name)+"</strong> reagiu: \u201C"+esc(phrase)+"\u201D");
+  if(opts.chat && isOnline()){
+    NET.chat.push({name:p.name, text:phrase});
+    if(NET.chat.length>120) NET.chat = NET.chat.slice(-120);
+    renderChat();
+  }
+}
+function sendReaction(phraseIdx){
+  if(!G || G.over || !REACTIONS[phraseIdx]) return;
+  var p = myReactionPlayer();
+  if(!p){ toast("Aguarde a vez de uma pessoa para reagir."); return; }
+  var now = Date.now();
+  if(now<reactionCooldownUntil) return;   /* trava anti-spam */
+  reactionCooldownUntil = now + 2600;
+  updateReactionBar();
+  setTimeout(updateReactionBar,2700);
+  sndReaction();
+  showReaction(p, REACTIONS[phraseIdx], {log:true, chat:isOnline()});
+  if(isHostOnline()){
+    broadcastToGuests({type:"reaction", idx:p.idx, phraseIdx:phraseIdx});
+  } else if(isGuestOnline() && NET.hostConn && NET.hostConn.open){
+    try{ NET.hostConn.send({type:"reaction", phraseIdx:phraseIdx}); }catch(e){}
+  }
+  if(G.mode==="solo" && phraseIdx===0) maybeAiReaction("accused",null,null);
+}
+/* No solo, os detetives IA reagem de vez em quando, de forma coerente
+   com o que acabou de acontecer — e com respiro entre uma e outra. */
+function aiReact(p,phrase){
+  if(!p || p.isHuman || !G || G.mode!=="solo") return;
+  var now = Date.now();
+  if(now-lastAiReactionAt<15000) return;
+  lastAiReactionAt = now;
+  var seq = gameSeq;
+  setTimeout(function(){
+    if(seq!==gameSeq || !G || G.over || G.mode!=="solo") return;
+    sndReaction();
+    showReaction(p,phrase,{log:true, chat:false});
+  },1150);
+}
+function maybeAiReaction(event,suggester,refuter){
+  if(!G || G.mode!=="solo" || G.over) return;
+  var bots = G.players.filter(function(x){ return !x.isHuman && !x.eliminated; });
+  if(event==="refuted-by-bot" && refuter && Math.random()<0.55)
+    aiReact(refuter,"Não fui eu!");
+  else if(event==="bot-refuted" && suggester && Math.random()<0.45)
+    aiReact(suggester, Math.random()<0.5 ? "Boa pista!" : "Hmm...");
+  else if(event==="no-refute-human" && bots.length && Math.random()<0.6)
+    aiReact(bots[Math.floor(Math.random()*bots.length)],
+      Math.random()<0.5 ? "Suspeito de você" : "Quase lá...");
+  else if(event==="no-refute-bot" && suggester && Math.random()<0.5)
+    aiReact(suggester,"Quase lá...");
+  else if(event==="accused" && bots.length && Math.random()<0.55)
+    aiReact(bots[Math.floor(Math.random()*bots.length)],"Não fui eu!");
+}
+
 
 function toast(msg){
   var root=$("toast-root"); root.innerHTML="";
@@ -1017,7 +1450,7 @@ var NET = {role:null, peer:null, conns:{}, hostConn:null, myIdx:0, code:null,
   gameOverShown:false, leaving:false, welcomed:false, transport:null,
   peerConn:null, mqttClients:[], mqttClient:null, mqttClientId:null,
   mqttHostConn:null, mqttWrappers:{}, mqttQueue:null, mqttRecvQueue:null,
-  keyPromise:null, keyCode:null, topicBase:null};
+  keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}};
 function isOnline(){ return !!(G && G.mode==="online"); }
 function isHostOnline(){ return isOnline() && NET.role==="host"; }
 function isGuestOnline(){ return isOnline() && NET.role==="guest"; }
@@ -1074,6 +1507,7 @@ function deduce(player){
 function startGame(code, mode, humanCount, firstName, opts){
   opts = opts || {};
   gameSeq++;
+  clearFx();
   /* No online o anfitrião usa uma semente secreta: quem conhece o código da
      sala não consegue calcular o culpado nem as cartas dos outros. */
   var rng = makeRng(opts.seed || code);
@@ -1168,10 +1602,12 @@ function renderPlayers(){
     if(G.mode==="online" && p.isHuman && !p.connected) tag += " · offline";
     chip.className="player-chip"+(G.current===p.idx&&!G.over?" current":"")+(p.eliminated?" eliminated":"")+
       (G.mode==="online"&&p.isHuman&&!p.connected?" offline":"");
+    chip.setAttribute("data-player-idx",p.idx);
     chip.innerHTML='<span class="pawn-dot" style="background:'+p.color+'">'+esc(initials(p.name))+'</span>'+
       esc(p.name)+' <span class="tag">'+tag+'</span>';
     row.appendChild(chip);
   });
+  updateReactionBar();
 }
 function renderBoard(){
   var board=$("board"); board.innerHTML="";
@@ -1186,7 +1622,8 @@ function renderBoard(){
       var canMove = G.phase==="move" && cur.isHuman && G.reachable[nodeId]!==undefined &&
         (!isOnline() || G.current===NET.myIdx);
       if(canMove) cell.classList.add("reachable");
-      if(cur.pos===nodeId && !G.over) cell.classList.add("here");
+      if(displayPos(cur)===nodeId && !G.over) cell.classList.add("here");
+      if(roomHighlightNode===nodeId) cell.classList.add("room-enter");
       cell.setAttribute("aria-label", room? ("Cômodo "+room.name) : "Corredor");
       if(!canMove) cell.tabIndex=-1;
 
@@ -1201,10 +1638,11 @@ function renderBoard(){
           }).join("")+'</span>';
         }
       }
-      var pawns=G.players.filter(function(p){ return p.pos===nodeId; });
+      var pawns=G.players.filter(function(p){ return displayPos(p)===nodeId; });
       if(pawns.length){
         html+='<span class="pawns">'+pawns.map(function(p){
-          return '<span class="pawn-dot'+(G.current===p.idx&&!G.over?" current":"")+'" title="'+esc(p.name)+
+          return '<span class="pawn-dot'+(G.current===p.idx&&!G.over?" current":"")+
+            (walkVisual[p.idx]?" walking":"")+'" data-pawn-idx="'+p.idx+'" title="'+esc(p.name)+
             '" style="background:'+p.color+(p.eliminated?';opacity:.45':'')+'">'+esc(initials(p.name))+'</span>';
         }).join("")+'</span>';
       }
@@ -1213,7 +1651,7 @@ function renderBoard(){
       board.appendChild(cell);
     })(id);
   }
-  if(isHostOnline()) syncBroadcast();
+  if(isHostOnline() && !Object.keys(walkVisual).length) syncBroadcast();
 }
 function cardHTML(cardId){
   var c=CARDS[cardId];
@@ -1232,6 +1670,12 @@ function renderHand(){
     var p=G.players[G.viewIdx];
     title.textContent = (G.mode==="local" ? "Cartas de "+p.name : "Suas cartas");
     box.innerHTML = p.hand.map(cardHTML).join("");
+    var handKey = G.id+":"+G.viewIdx;
+    if(handKey!==lastHandAnimKey){
+      lastHandAnimKey = handKey;
+      box.classList.add("deal-in");
+      setTimeout(function(){ box.classList.remove("deal-in"); },900);
+    }
   }
   $("public-cards").innerHTML = G.publicCards.map(cardHTML).join("");
 }
@@ -1292,10 +1736,10 @@ function setStatus(who,sub,msg){
   dot.style.background=cur.color;
   dot.textContent=initials(cur.name);
 }
-function diceHTML(value){
+function diceHTML(value,cls){
   var pips={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
   var on=pips[value]||[];
-  var html='<div class="dice" id="dice-face" aria-label="Dado: '+value+'">';
+  var html='<div class="dice'+(cls?" "+cls:"")+'" id="dice-face" aria-label="Dado: '+value+'">';
   for(var i=0;i<9;i++) html+='<span class="pip'+(on.indexOf(i)>=0?" on":"")+'"></span>';
   return html+"</div>";
 }
@@ -1325,6 +1769,13 @@ function beginTurn(first){
   G.phase="roll"; G.dice=null; G.reachable={}; G.suggested=false;
   G.turnStartNode=p.pos;
   renderPlayers(); renderBoard();
+  var handoffComing = G.mode==="local" && isLocalHuman(p) && !first &&
+    G.players.filter(function(x){return x.isHuman;}).length>1;
+  if(!handoffComing)
+    showTurnBanner(isLocalHuman(p)
+      ? (first ? "Sua vez, "+p.name+" — boa investigação!" : "Sua vez, "+p.name+"!")
+      : "Vez de "+p.name);
+  if(isLocalHuman(p) && !first) buzz("turn");
 
   if(isRemoteHuman(p)){
     G.viewIdx=NET.myIdx; renderHand(); renderNotebook();
@@ -1395,25 +1846,26 @@ function animateDice(finalValue,done){
   }
   sndDice();
   if(REDUCED){ existing.outerHTML=diceHTML(finalValue); done(); return; }
-  existing.classList.add("rolling");
+  existing.outerHTML=diceHTML(1+Math.floor(Math.random()*6),"rolling");
   var ticks=0;
   var int=setInterval(function(){
     ticks++;
     var face=$("dice-face");
-    if(face) face.outerHTML=diceHTML(1+Math.floor(Math.random()*6));
-    if(ticks>=7){
+    if(ticks>=11){
       clearInterval(int);
-      var f2=$("dice-face");
-      if(f2){ f2.outerHTML=diceHTML(finalValue); }
+      if(face) face.outerHTML=diceHTML(finalValue,"settled");
       done();
+      return;
     }
-  },65);
+    if(face) face.outerHTML=diceHTML(1+Math.floor(Math.random()*6),"rolling");
+  },68);
 }
 
 function rollForHuman(p){
   if(G.phase!=="roll" || G.current!==p.idx) return;
-  G.phase="rolling";
-  setActions(diceHTML(0)+'<span style="color:var(--muted);font-weight:600">Rolando…</span>');
+  G.phase="rolling"; G.dice=null;
+  setActions(diceHTML(0,"rolling")+'<span style="color:var(--muted);font-weight:600">Rolando…</span>');
+  if(isHostOnline()) syncBroadcastNow();
   var value=rollDiceValue();
   animateDice(value,function(){
     G.dice=value;
@@ -1428,7 +1880,7 @@ function rollForHuman(p){
       setStatus("Você tirou "+value,"Rodada "+G.round,
         "Toque num <strong>cômodo ou corredor destacado</strong> para caminhar até lá. "+
         "Entrar num cômodo permite fazer uma sugestão. Tocar onde você já está significa ficar.");
-      setActions(diceHTML(value)+
+      setActions(diceHTML(value,"settled")+
         '<button type="button" class="danger-btn" id="accuse-btn2">Acusação final</button>');
       $("accuse-btn2").addEventListener("click",function(){ openAccusation(p); });
     } else {
@@ -1448,7 +1900,11 @@ function onCellClick(nodeId){
   if(G.reachable[nodeId]===undefined) return;
   if(isGuestOnline()){
     if(G.current!==NET.myIdx) return;
+    var fromNode=p.pos;
     guestAct({action:"move", node:nodeId});
+    animateWalk(p,fromNode,nodeId,function(){
+      if(roomOfNode(nodeId)) sndDoor();
+    });
     return;
   }
   if(isOnline() && G.current!==NET.myIdx) return;
@@ -1459,10 +1915,13 @@ function movePawn(p,nodeId){
   var from=p.pos;
   p.pos=nodeId;
   if(from!==nodeId){
-    sndSteps();
-    if(roomOfNode(nodeId)) setTimeout(sndDoor,430);
+    animateWalk(p,from,nodeId,function(){
+      if(roomOfNode(nodeId)) sndDoor();
+    });
+  } else {
+    renderBoard();
+    highlightRoomIf(nodeId);
   }
-  renderBoard();
 }
 function canSuggestHere(p){
   var room=roomOfNode(p.pos);
@@ -1661,15 +2120,17 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
 
   if(!refuter){
     addLog("Ninguém pôde refutar a sugestão de <strong>"+esc(suggester.name)+"</strong>.");
+    maybeAiReaction(suggester.isHuman ? "no-refute-human" : "no-refute-bot", suggester, null);
     if(isLocalHuman(suggester)){
       showModal('<h2>Ninguém refutou</h2>'+
         '<p>Nenhum detetive tinha <strong>'+esc(CARDS[suspectId].name)+'</strong>, <strong>'+esc(CARDS[weaponId].name)+
         '</strong> ou <strong>'+esc(CARDS[roomId].name)+'</strong> na mão.</p>'+
         '<p>Se essas cartas também não estão na sua mão, elas só podem estar no envelope…</p>'+
         '<div class="modal-actions"><button type="button" class="primary-btn" id="noref-ok">Entendido</button></div>');
-      $("noref-ok").addEventListener("click",function(){ closeModal(); done({refuter:null,cardId:null}); });
+      $("noref-ok").addEventListener("click",function(){ closeModal(); G.phase="decide"; done({refuter:null,cardId:null}); });
     } else {
       sndNoRefute();
+      G.phase="decide";
       if(isRemoteHuman(suggester))
         sendToGuest(suggester.idx,{type:"no-refute",suspect:suspectId,weapon:weaponId,room:roomId});
       done({refuter:null,cardId:null});
@@ -1680,13 +2141,19 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
   var refuterCards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
 
   function deliver(cardId){
+    /* Sugestão concluída: volta a "decide" para o turno poder seguir
+       (acusar ou encerrar) também quando quem sugeriu é a IA. */
+    G.phase="decide";
     /* O sugerente aprende a carta; o refutador registra o que já mostrou. */
     markKnown(suggester,cardId,"mostrada por "+refuter.name);
     if(!refuter.shownTo[suggester.idx]) refuter.shownTo[suggester.idx]={};
     refuter.shownTo[suggester.idx][cardId]=true;
     addLog("<strong>"+esc(refuter.name)+"</strong> mostrou uma carta para <strong>"+esc(suggester.name)+"</strong>.");
+    if(!refuter.isHuman && suggester.isHuman) maybeAiReaction("refuted-by-bot",suggester,refuter);
+    if(!suggester.isHuman && refuter.isHuman) maybeAiReaction("bot-refuted",suggester,refuter);
     if(isLocalHuman(suggester)){
       sndReveal();
+      buzz("card");
       var reveal=function(){
         showModal('<h2>'+esc(refuter.name)+' refutou</h2>'+
           '<p>Em segredo, <strong>'+esc(refuter.name)+'</strong> mostrou esta carta para você. Ela não está no envelope — já risquei no seu caderno.</p>'+
@@ -1714,6 +2181,7 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
 
   if(isLocalHuman(refuter)){
     sndCard();
+    buzz("refute");
     var choose=function(){
       G.viewIdx=refuter.idx; renderHand(); renderNotebook();
       var modal=showModal(
@@ -1788,6 +2256,7 @@ function openAccusation(p){
   $("acc-ok").addEventListener("click",function(){
     closeModal();
     if(isGuestOnline()){
+      buzz("accuse");
       guestAct({action:"accuse", suspect:state.suspect, weapon:state.weapon, room:state.room});
       return;
     }
@@ -1796,6 +2265,7 @@ function openAccusation(p){
 }
 function resolveAccusation(p,suspectId,weaponId,roomId){
   sndAccuse();
+  buzz("accuse");
   var s=G.solution;
   var correct = suspectId===s.suspect && weaponId===s.weapon && roomId===s.room;
   addLog("<strong>"+esc(p.name)+"</strong> fez a acusação final: <strong>"+esc(CARDS[suspectId].name)+"</strong>, com <strong>"+
@@ -1816,8 +2286,9 @@ function resolveAccusation(p,suspectId,weaponId,roomId){
     gameOver(alivePlayers()[0],"last");
     return;
   }
+  if(!p.isHuman) aiReact(p,"Não fui eu!");
   if(isLocalHuman(p)){
-    setTimeout(sndLose,620);
+    setTimeout(function(){ sndLose(); buzz("lose"); },620);
     showModal('<h2>Acusação errada</h2>'+
       '<p>O envelope não continha essa combinação, <strong>'+esc(p.name)+'</strong>. Você está fora da disputa — '+
       'mas continua no jogo mostrando cartas quando os outros fizerem sugestões.</p>'+
@@ -1838,23 +2309,24 @@ function gameOver(winner,how){
   var s=G.solution;
   var human=G.players[0];
   var title, body;
+  var localWon = !!(winner && (G.mode==="local" ? winner.isHuman : isLocalHuman(winner)));
   if(winner && isLocalHuman(winner) && G.mode!=="local"){
     title="Caso resolvido, "+winner.name+"!";
     body="Você desmascarou o culpado em <strong>"+winner.turnsTaken+" turnos</strong> ("+fmtTime(G.elapsed)+"). A mansão pode, enfim, dormir em paz.";
-    setTimeout(sndWin,620);
   } else if(winner && winner.isHuman){
     title=winner.name+" resolveu o caso!";
     body="A acusação estava certa depois de <strong>"+winner.turnsTaken+" turnos</strong> de investigação ("+fmtTime(G.elapsed)+").";
-    setTimeout(sndWin,620);
   } else if(winner){
     title=winner.name+" resolveu o caso";
     body="O detetive IA chegou à verdade em <strong>"+winner.turnsTaken+" turnos</strong>. O envelope guardava o seguinte:";
-    setTimeout(sndLose,620);
   } else {
     title="O caso escapou…";
     body="Nenhum investigador humano restou na disputa. O envelope guardava o seguinte:";
-    setTimeout(sndLose,620);
   }
+  setTimeout(function(){
+    if(localWon){ sndWin(); buzz("win"); }
+    else { sndLose(); buzz("lose"); }
+  },620);
   if(how==="last" && winner) body+=" Todos os outros detetives erraram suas acusações e saíram da disputa.";
   if(!isGuestOnline())
     addLog(winner?("<strong>"+esc(winner.name)+"</strong> venceu o caso "+esc(G.code)+"."):"O caso "+esc(G.code)+" terminou sem vencedor humano.", true);
@@ -1864,7 +2336,7 @@ function gameOver(winner,how){
   var resultText = winner && isLocalHuman(winner) && G.mode!=="local"
     ? "Resolvi o caso "+G.code+" da Mansão Aurora em "+winner.turnsTaken+" turnos ("+fmtTime(G.elapsed)+")! Quem aí resolve em menos?"
     : "Joguei o caso "+G.code+" da Mansão Aurora e não foi dessa vez. Quem topa a próxima partida?";
-  showModal(
+  var endModal=showModal(
     '<div class="big-emoji-free">'+(winner&&winner.isHuman?"★":"✕")+'</div>'+
     '<h2>'+esc(title)+'</h2><p>'+body+'</p>'+
     '<div class="pick-label">A verdade no envelope</div>'+
@@ -1877,6 +2349,8 @@ function gameOver(winner,how){
       '<button type="button" class="primary-btn" id="new-game-btn">Novo caso</button>'+
     '</div>'
   );
+  endModal.classList.add("cinematic");
+  updateReactionBar();
   $("copy-result-btn").addEventListener("click",function(){ copyText(resultText,"Resultado copiado. Cole no grupo para comparar!"); });
   if($("replay-code-btn"))
     $("replay-code-btn").addEventListener("click",function(){ closeModal(); restartSame(); });
@@ -1893,6 +2367,7 @@ function restartSame(){
 }
 function backToSetup(){
   gameSeq++; G=null;
+  clearFx();
   if(timerInt) clearInterval(timerInt);
   closeModal();
   teardownNet();
@@ -1965,10 +2440,12 @@ async function botTurn(p,seq){
   if(choice && choice.sure){ await botAccuse(p,choice,seq); return; }
 
   var value=rollDiceValue();
-  G.dice=value;
-  setActions(diceHTML(0));
+  G.phase="rolling"; G.dice=null;
+  setActions(diceHTML(0,"rolling"));
+  if(isHostOnline()) syncBroadcastNow();
   await new Promise(function(res){ animateDice(value,res); });
   if(!alive()) return;
+  G.dice=value; G.phase="move";
   addLog("<strong>"+esc(p.name)+"</strong> rolou <strong>"+value+"</strong> no dado.");
   var dist=bfsDistances(p.pos);
   var reachable=Object.keys(dist).filter(function(id){ return dist[id]<=value; })
@@ -1977,6 +2454,7 @@ async function botTurn(p,seq){
   await delay(REDUCED?100:550);
   if(!alive()) return;
   movePawn(p,dest);
+  G.phase="decide";
   var room=roomOfNode(dest);
   if(room) addLog("<strong>"+esc(p.name)+"</strong> entrou em <strong>"+esc(room.name)+"</strong>.");
   else { p.lastSuggestRoom=null; addLog("<strong>"+esc(p.name)+"</strong> avançou pelos corredores."); }
@@ -2035,6 +2513,12 @@ function openRules(){
     '<li><strong>Áudio:</strong> a trilha de suspense com chuva e trovões distantes e os efeitos de cada ação '+
     '(dado, passos, porta, carta, sugestão, acusação) podem ser ligados e desligados nos botões '+
     '<strong>Música</strong> e <strong>Efeitos</strong>. O som começa no primeiro toque na tela.</li>'+
+    '<li><strong>Animações, vibração e reações:</strong> o dado gira antes de mostrar o valor, os peões andam '+
+    'casa por casa (inclusive os dos outros jogadores online), a carta revelada vira na tela, um aviso anuncia '+
+    'cada troca de vez e o relâmpago acompanha o trovão. A vibração (botão <strong>Vibração</strong>) avisa a sua '+
+    'vez, a acusação final e a vitória ou derrota — onde o aparelho não vibra, um pulso visual faz o papel. '+
+    'Durante a partida, os botões de <strong>reação</strong> (“Suspeito de você”, “Boa pista!”…) mostram um balão '+
+    'sobre o seu peão e entram no registro e na conversa da sala.</li>'+
     '<li><strong>Online com amigos:</strong> uma pessoa cria a sala e passa o código; as outras abrem o link do jogo, '+
     'digitam o nome e o código e entram na mesma partida, cada uma em sua casa. Turnos, peões e sugestões são sincronizados; '+
     'suas cartas e as cartas que lhe mostrarem só aparecem no seu aparelho. Quem cria a sala mantém o jogo aberto até o fim.</li>'+
@@ -2094,7 +2578,7 @@ function teardownNet(){
     gameOverShown:false, leaving:false, welcomed:false, transport:null,
     peerConn:null, mqttClients:[], mqttClient:null, mqttClientId:null,
     mqttHostConn:null, mqttWrappers:{}, mqttQueue:null, mqttRecvQueue:null,
-    keyPromise:null, keyCode:null, topicBase:null};
+    keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}};
 }
 function sendToGuest(idx,msg){
   var c=NET.conns[idx];
@@ -2164,6 +2648,25 @@ function hostRelayChat(name,text){
   if(NET.chat.length>120) NET.chat=NET.chat.slice(-120);
   renderChat();
   broadcastToGuests({type:"chat",name:name,text:text});
+}
+/* Reação de um convidado: valida frase e ritmo (anti-spam), mostra aqui
+   e repassa para os outros convidados. O registro entra pelo snapshot e
+   a conversa pela própria mensagem — sem duplicar em nenhum aparelho.
+   Só viajam índice do jogador e índice da frase: nada privado. */
+function hostHandleReaction(seat,msg){
+  if(!G || G.over) return;
+  var p=G.players[seat];
+  var idx=Math.floor(Number(msg.phraseIdx));
+  if(!p || !(idx>=0 && idx<REACTIONS.length)) return;
+  var now=Date.now();
+  if(NET.reactionAt[seat] && now-NET.reactionAt[seat]<2000) return;
+  NET.reactionAt[seat]=now;
+  sndReaction();
+  showReaction(p,REACTIONS[idx],{log:true,chat:true});
+  Object.keys(NET.conns).forEach(function(k){
+    if(Number(k)!==seat)
+      sendToGuest(k,{type:"reaction",idx:seat,phraseIdx:idx});
+  });
 }
 function sendChat(){
   var input=$("chat-input");
@@ -2422,6 +2925,7 @@ function startHostMqtt(){
           if(seat===null || seat===undefined) return;
           if(msg.type==="action") hostHandleAction(seat,msg);
           else if(msg.type==="refute-choice") hostHandleRefuteChoice(seat,msg);
+          else if(msg.type==="reaction") hostHandleReaction(seat,msg);
           else if(msg.type==="chat" && G && G.players[seat])
             hostRelayChat(G.players[seat].name,msg.text);
         });
@@ -2511,7 +3015,7 @@ function createRoom(){
   setOnlineStatus("Criando a sala…");
   NET.role="host"; NET.myIdx=0; NET.started=false; NET.welcomed=true;
   NET.lobby=[{name:name,connected:true}]; NET.conns={}; NET.chat=[];
-  NET.gameOverShown=false; NET.transport=null; NET.mqttWrappers={};
+  NET.gameOverShown=false; NET.transport=null; NET.mqttWrappers={}; NET.reactionAt={};
   NET.topicBase=null; NET.keyPromise=null;
   ensurePeerLib().then(function(){
     tryCreatePeer(0);
@@ -2576,6 +3080,7 @@ function hostOnConnection(dc){
     if(seat===null || seat===undefined) return;
     if(msg.type==="action") hostHandleAction(seat,msg);
     else if(msg.type==="refute-choice") hostHandleRefuteChoice(seat,msg);
+    else if(msg.type==="reaction") hostHandleReaction(seat,msg);
     else if(msg.type==="chat" && G && G.players[seat])
       hostRelayChat(G.players[seat].name,msg.text);
   });
@@ -2889,6 +3394,7 @@ function guestOnMessage(msg,source){
     var me2=G.players[NET.myIdx];
     markKnown(me2,msg.cardId,"mostrada por "+msg.refuterName);
     sndReveal();
+    buzz("card");
     showModal(
       '<h2>'+esc(msg.refuterName)+' refutou</h2>'+
       '<p>Em segredo, <strong>'+esc(msg.refuterName)+'</strong> mostrou esta carta para você. '+
@@ -2911,6 +3417,7 @@ function guestOnMessage(msg,source){
     $("guest-noref-ok").addEventListener("click",closeModal);
   } else if(msg.type==="refute-request" && G){
     sndCard();
+    buzz("refute");
     var cards=msg.cards||[];
     var modal=showModal(
       '<h2>Você precisa refutar</h2>'+
@@ -2935,7 +3442,7 @@ function guestOnMessage(msg,source){
       });
     });
   } else if(msg.type==="accuse-wrong" && G){
-    setTimeout(function(){ if(G && !G.over) sndLose(); },620);
+    setTimeout(function(){ if(G && !G.over){ sndLose(); buzz("lose"); } },620);
     showModal(
       '<h2>Acusação errada</h2>'+
       '<p>O envelope não continha essa combinação. Você está fora da disputa — '+
@@ -2948,9 +3455,18 @@ function guestOnMessage(msg,source){
     NET.chat.push({name:msg.name,text:msg.text});
     if(NET.chat.length>120) NET.chat=NET.chat.slice(-120);
     renderChat();
+  } else if(msg.type==="reaction" && G){
+    var rp=G.players[msg.idx];
+    var rIdx=Math.floor(Number(msg.phraseIdx));
+    if(rp && rIdx>=0 && rIdx<REACTIONS.length){
+      sndReaction();
+      /* registro chega pelo snapshot do anfitrião; conversa entra aqui */
+      showReaction(rp,REACTIONS[rIdx],{log:false,chat:true});
+    }
   }
 }
 function guestStartGame(msg){
+  clearFx();
   NET.myIdx=msg.yourIdx;
   NET.code=msg.code||NET.code;
   NET.started=true;
@@ -2993,13 +3509,14 @@ function applySnapshot(s){
   /* Sons das ações remotas: compara com o estado anterior para tocar o
      efeito certo quando a ação sincronizada chega. Só usa informação
      pública do tabuleiro — nunca o conteúdo de cartas privadas. */
-  var prevSnd = NET.sndPrimed ? {
+  var primed = !!NET.sndPrimed;
+  var prevSnd = {
     dice:G.dice, phase:G.phase, current:G.current, over:G.over,
     pos:G.players.map(function(p){ return p.pos; }),
     elim:G.players.map(function(p){ return p.eliminated; }),
     sug:G.lastSuggestion ? [G.lastSuggestion.suggesterIdx,G.lastSuggestion.suspect,
       G.lastSuggestion.weapon,G.lastSuggestion.room].join("|") : null
-  } : null;
+  };
   s.players.forEach(function(sp){
     var p=G.players[sp.idx];
     p.name=sp.name; p.isHuman=sp.isHuman; p.color=sp.color; p.pos=sp.pos;
@@ -3023,21 +3540,26 @@ function applySnapshot(s){
       if(dist[id]<=G.dice) G.reachable[id]=dist[id];
     });
   }
-  renderAll();
-  if(prevSnd){
-    var meIdx=NET.myIdx;
-    if(s.over && !prevSnd.over) sndAccuse();
-    else if(!s.over){
-      if(s.dice && ((prevSnd.phase!=="move" && s.phase==="move") || s.dice!==prevSnd.dice))
-        sndDice();
-      var movedTo=null;
-      s.players.forEach(function(sp){
-        if(prevSnd.pos[sp.idx]!==sp.pos) movedTo=sp.pos;
-      });
-      if(movedTo!==null){
-        sndSteps();
-        if(roomOfNode(movedTo)) setTimeout(sndDoor,430);
+  /* Movimento que veio de outro jogador: o peão anda casa por casa aqui
+     também, pelo caminho do tabuleiro, até o destino sincronizado. */
+  s.players.forEach(function(sp){
+    if(prevSnd.pos[sp.idx]!==sp.pos){
+      var w=walkVisual[sp.idx];
+      if(!w || w.path[w.path.length-1]!==sp.pos){
+        animateWalk(G.players[sp.idx],prevSnd.pos[sp.idx],sp.pos,function(){
+          if(roomOfNode(sp.pos)) sndDoor();
+        });
       }
+    }
+  });
+  renderAll();
+  if(primed){
+    var meIdx=NET.myIdx;
+    if(s.over && !prevSnd.over){ sndAccuse(); buzz("accuse"); }
+    else if(!s.over){
+      if(s.dice && s.phase==="move" &&
+         (prevSnd.phase==="rolling" || prevSnd.phase==="roll" || s.dice!==prevSnd.dice))
+        sndDice();
       var sugKey=s.lastSuggestion ? [s.lastSuggestion.suggesterIdx,s.lastSuggestion.suspect,
         s.lastSuggestion.weapon,s.lastSuggestion.room].join("|") : null;
       if(sugKey && sugKey!==prevSnd.sug) sndSuggest();
@@ -3049,11 +3571,10 @@ function applySnapshot(s){
         else sndRefutePublic();
       }
       s.players.forEach(function(sp){
-        if(sp.eliminated && !prevSnd.elim[sp.idx] && sp.idx!==meIdx) sndAccuse();
+        if(sp.eliminated && !prevSnd.elim[sp.idx] && sp.idx!==meIdx){
+          sndAccuse(); buzz("accuse");
+        }
       });
-      if(s.current===meIdx && prevSnd.current!==meIdx && s.phase==="roll" &&
-         !G.players[meIdx].eliminated)
-        sndTurn();
     }
   }
   NET.sndPrimed=true;
@@ -3065,7 +3586,24 @@ function applySnapshot(s){
     gameOver(winner,s.overHow||"accusation");
     return;
   }
-  if(!s.over) renderGuestTurn();
+  if(!s.over){
+    renderGuestTurn();
+    if(s.phase==="rolling" && prevSnd.phase!=="rolling")
+      animateDiceDisplay(null);
+    else if(s.dice && (s.phase==="move" || s.phase==="decide") &&
+            (s.dice!==prevSnd.dice || prevSnd.phase==="rolling" || prevSnd.phase==="roll"))
+      animateDiceDisplay(s.dice);
+    var meNow=G.players[NET.myIdx];
+    if(primed && s.current!==prevSnd.current){
+      showTurnBanner(s.current===NET.myIdx
+        ? "Sua vez, "+meNow.name+"!"
+        : "Vez de "+G.players[s.current].name);
+      if(s.current===NET.myIdx && !meNow.eliminated){ sndTurn(); buzz("turn"); }
+    } else if(!primed && s.current===NET.myIdx && s.phase==="roll" && !meNow.eliminated){
+      showTurnBanner("Sua vez, "+meNow.name+"!");
+      buzz("turn");
+    }
+  }
 }
 function renderGuestTurn(){
   if(!G || G.over) return;
@@ -3081,7 +3619,11 @@ function renderGuestTurn(){
       '<button type="button" class="primary-btn" id="g-roll-btn">Rolar o dado</button>'+
       '<button type="button" class="danger-btn" id="g-accuse-btn">Acusação final</button>'
     );
-    $("g-roll-btn").addEventListener("click",function(){ guestAct({action:"roll"}); });
+    $("g-roll-btn").addEventListener("click",function(){
+      guestAct({action:"roll"});
+      setActions(diceHTML(0,"rolling")+'<span style="color:var(--muted);font-weight:600">Rolando…</span>');
+      animateDiceDisplay(null);
+    });
     $("g-accuse-btn").addEventListener("click",function(){ openAccusation(me); });
   } else if(myTurn && G.phase==="move"){
     setStatus("Você tirou "+G.dice,"Online · Rodada "+G.round,
@@ -3135,9 +3677,10 @@ function renderGuestTurn(){
     } else {
       what="É a vez de <strong>"+esc(cur.name)+"</strong> investigar. Se ele(a) fizer uma sugestão e você tiver uma das cartas, terá de mostrá-la.";
     }
-    setStatus("Vez de "+cur.name,
+    setStatus(G.current===NET.myIdx ? "Sua vez, "+cur.name : "Vez de "+cur.name,
       (me.eliminated ? "Você está fora da disputa · " : "Online · ")+"Rodada "+G.round,what);
-    setActions(G.dice && (G.phase==="move"||G.phase==="decide") ? diceHTML(G.dice) : "");
+    setActions(G.phase==="rolling" ? diceHTML(0,"rolling")
+      : G.dice && (G.phase==="move"||G.phase==="decide") ? diceHTML(G.dice) : "");
   }
   renderBoard();
 }
@@ -3218,6 +3761,7 @@ function showTab(name){
 }
 function init(){
   renderSuspects();
+  renderReactionBar();
   setMode("online");
   $("create-room-btn").addEventListener("click",function(){
     beep(440,0.08,"sine",0.04,0);
@@ -3264,7 +3808,11 @@ function init(){
   ["sfx-btn","sfx-btn-setup"].forEach(function(id){
     $(id).addEventListener("click",toggleSfx);
   });
+  ["vibrate-btn","vibrate-btn-setup"].forEach(function(id){
+    $(id).addEventListener("click",toggleVibrate);
+  });
   updateAudioButtons();
+  updateVibrateButtons();
   $("rules-btn").addEventListener("click",openRules);
   $("new-case-btn").addEventListener("click",function(){
     if(!G||G.over){ backToSetup(); return; }
