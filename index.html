@@ -88,6 +88,15 @@
   .code-actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
   .code-actions .ghost-btn{flex:1 1 180px}
   .hint{color:var(--muted); font-size:.88rem; margin:8px 0 0}
+  .resume-card{
+    margin:16px 0 4px; padding:14px 16px; border:2px solid var(--amber);
+    border-radius:var(--radius); background:var(--amber-soft); color:var(--ink);
+  }
+  .resume-card h2{font-size:1.25rem; margin-bottom:4px}
+  .resume-card p{margin:0; font-size:.94rem}
+  .resume-actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+  .resume-actions .primary-btn{flex:1 1 200px}
+  .resume-actions .ghost-btn{flex:1 1 160px}
   .start-btn{
     width:100%; margin-top:20px; padding:14px 20px; border:0; border-radius:14px;
     background:var(--red); color:#fff; font-weight:700; font-size:1.12rem; min-height:56px;
@@ -759,6 +768,15 @@
           Role o dado, atravesse a mansão, faça sugestões, elimine suspeitos no caderno
           e seja o primeiro a fazer a <strong>acusação final</strong>. Se errar, está fora da investigação.
         </p>
+
+        <div class="resume-card hidden" id="resume-card" role="region" aria-label="Partida salva neste aparelho">
+          <h2>Partida em andamento</h2>
+          <p id="resume-desc"></p>
+          <div class="resume-actions">
+            <button type="button" class="primary-btn" id="resume-btn">Continuar a partida</button>
+            <button type="button" class="ghost-btn" id="resume-discard-btn">Começar de novo</button>
+          </div>
+        </div>
 
         <span class="field-label" id="mode-label">Como vocês vão jogar?</span>
         <div class="modes" role="group" aria-labelledby="mode-label">
@@ -2093,7 +2111,8 @@ var NET = {role:null, peer:null, conns:{}, hostConn:null, myIdx:0, code:null,
   gameOverShown:false, leaving:false, welcomed:false, transport:null,
   peerConn:null, mqttClients:[], mqttClient:null, mqttClientId:null,
   mqttHostConn:null, mqttWrappers:{}, mqttQueue:null, mqttRecvQueue:null,
-  keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}};
+  keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}, myName:null,
+  mqttStarted:false};
 function isOnline(){ return !!(G && G.mode==="online"); }
 function isHostOnline(){ return isOnline() && NET.role==="host"; }
 function isGuestOnline(){ return isOnline() && NET.role==="guest"; }
@@ -2123,14 +2142,74 @@ function candidates(player,cat){
     return CARDS[id].cat===cat && !player.known[id];
   });
 }
+/* Caderno estritamente individual: cada jogador só vê e altera as
+   próprias anotações. Marcações manuais nunca são sincronizadas nem
+   enviadas a outro aparelho — no online, a cópia abaixo guarda o MEU
+   caderno só neste aparelho (em memória), para restaurá-lo se eu
+   reconectar na mesma sala com o mesmo nome. Nada daqui trafega. */
+var privateNotebookCache = {};
+function notebookCacheKey(code,name){
+  return String(code||"").toUpperCase()+"|"+String(name||"").trim().toLowerCase();
+}
+function savePrivateNotebook(player){
+  if(!isOnline() || NET.role!=="guest" || !player || player.idx!==NET.myIdx) return;
+  var marks={}, known={};
+  Object.keys(player.marks).forEach(function(id){
+    if(CARDS[id] && player.marks[id]) marks[id]=player.marks[id];
+  });
+  Object.keys(player.known).forEach(function(id){
+    if(CARDS[id] && player.known[id]) known[id]=player.known[id];
+  });
+  privateNotebookCache[notebookCacheKey(NET.code,NET.myName||player.name)]=
+    {marks:marks, known:known, caseId:(G && G.caseId) || null};
+}
+function restorePrivateNotebook(player,code,name,caseId){
+  var saved=privateNotebookCache[notebookCacheKey(code,name)];
+  if(!saved) return false;
+  /* Revanche na mesma sala é outro caso: caderno antigo não volta. */
+  if(saved.caseId && caseId && saved.caseId!==caseId) return false;
+  /* Só volta o que era meu: carta mostrada a mim e minhas marcas
+     manuais. Mão e pistas públicas são refeitas da partida atual. */
+  Object.keys(saved.known||{}).forEach(function(id){
+    var why=String(saved.known[id]||"");
+    if(CARDS[id] && why.indexOf("mostrada por")===0 && !player.known[id]){
+      player.known[id]=why;
+      player.marks[id]="x";
+    }
+  });
+  Object.keys(saved.marks||{}).forEach(function(id){
+    var mark=saved.marks[id];
+    if(CARDS[id] && !player.known[id] &&
+       (mark==="?" || mark==="x" || mark==="!"))
+      player.marks[id]=mark;
+  });
+  return true;
+}
+/* Dono do caderno (e das cartas) exibidos neste aparelho. Online é
+   sempre o jogador deste aparelho — nem o anfitrião exibe o caderno
+   de um convidado. No mesmo aparelho, é quem está com ele na mão
+   (viewIdx); caderno da IA nunca aparece. */
+function notebookOwner(){
+  if(!G) return null;
+  if(isOnline()) return G.players[NET.myIdx] || null;
+  if(G.viewIdx===null || G.viewIdx===undefined) return null;
+  var p=G.players[G.viewIdx];
+  return (p && p.isHuman) ? p : null;
+}
 function markKnown(player,cardId,why){
   player.known[cardId]=why||"vista";
   if(player.marks[cardId]!=="x") player.marks[cardId]="x";
   deduce(player);
+  savePrivateNotebook(player);
+  queueAutosave();
 }
-/* Dedução automática (usada pela IA): se alguém refutou com 3 cartas e
-   duas já são conhecidas em outro lugar, a terceira está na mão de quem refutou. */
+/* Dedução automática SÓ para a IA (oculta): se alguém refutou com 3
+   cartas e duas já são conhecidas em outro lugar, a terceira está na
+   mão de quem refutou. Para humanos, nunca: assistir à sugestão de
+   outro jogador não risca nada no caderno de quem assistiu — cada um
+   deduz sozinho e anota à mão. */
 function deduce(player){
+  if(player.isHuman) return;
   var changed=true, guard=0;
   while(changed && guard++<10){
     changed=false;
@@ -2145,6 +2224,434 @@ function deduce(player){
       }
     });
   }
+}
+
+/* ================= Salvamento e retomada =================
+   A partida ativa é salva automaticamente NESTE aparelho (localStorage)
+   para recarregar a página não recomeçar do zero: ao abrir, o jogo
+   oferece continuar de onde parou ou começar de novo. O salvamento
+   nunca sai do aparelho — no online como convidado ele guarda só o
+   meu nome, o código da sala, minha mão e meu caderno privado; como
+   anfitrião guarda a sala inteira para os convidados reconectarem com
+   o mesmo código. Terminar ou abandonar confirmando apaga o save. */
+var SAVE_KEY = "mansao-aurora-partida-v1";
+var autosaveTimer = null;
+function storageGet(){
+  try{ return window.localStorage ? localStorage.getItem(SAVE_KEY) : null; }
+  catch(e){ return null; }
+}
+function storageSet(text){
+  try{ if(window.localStorage) localStorage.setItem(SAVE_KEY,text); }catch(e){}
+}
+function storageClear(){
+  try{ if(window.localStorage) localStorage.removeItem(SAVE_KEY); }catch(e){}
+}
+function clearSave(){
+  if(autosaveTimer){ clearTimeout(autosaveTimer); autosaveTimer=null; }
+  storageClear();
+}
+function loadSave(){
+  var raw=storageGet();
+  if(!raw) return null;
+  var save=null;
+  try{ save=JSON.parse(raw); }catch(e){ return null; }
+  if(!save || save.v!==1 || !save.kind) return null;
+  if(save.kind==="guest"){
+    if(!save.code || !save.name) return null;
+    return save;
+  }
+  if(save.kind==="host-lobby"){
+    if(!save.code || !save.lobby || !save.lobby.length) return null;
+    return save;
+  }
+  var g=save.game;
+  if(!g || !g.code || !g.players || g.players.length!==4 || !g.solution ||
+     !CARDS[g.solution.suspect] || !CARDS[g.solution.weapon] ||
+     !CARDS[g.solution.room]) return null;
+  return save;
+}
+function serializePlayer(p){
+  return {idx:p.idx, name:p.name, isHuman:p.isHuman, color:p.color, pos:p.pos,
+    hand:p.hand.slice(), known:Object.assign({},p.known),
+    marks:Object.assign({},p.marks), eliminated:!!p.eliminated,
+    lastSuggestRoom:p.lastSuggestRoom, pulled:!!p.pulled,
+    connected:!!p.connected, turnsTaken:p.turnsTaken||0,
+    constraints:(p.constraints||[]).map(function(c){
+      return {player:c.player, cards:c.cards.slice()}; }),
+    shownTo:JSON.parse(JSON.stringify(p.shownTo||{})),
+    lastTrio:p.lastTrio ? p.lastTrio.slice() : null};
+}
+function deserializePlayer(sp){
+  var p=newPlayer(sp.idx, sp.name, !!sp.isHuman);
+  p.color=sp.color||p.color;
+  p.pos=(typeof sp.pos==="number" && sp.pos>=0 && sp.pos<25) ? sp.pos : p.pos;
+  p.hand=(sp.hand||[]).filter(function(id){ return !!CARDS[id]; });
+  p.known={}; p.marks={};
+  Object.keys(sp.known||{}).forEach(function(id){
+    if(CARDS[id]) p.known[id]=String(sp.known[id]); });
+  Object.keys(sp.marks||{}).forEach(function(id){
+    if(CARDS[id] && sp.marks[id]) p.marks[id]=sp.marks[id]; });
+  p.eliminated=!!sp.eliminated;
+  p.lastSuggestRoom=sp.lastSuggestRoom||null;
+  p.pulled=!!sp.pulled;
+  p.connected=sp.connected!==false;
+  p.turnsTaken=sp.turnsTaken||0;
+  p.constraints=(sp.constraints||[]).filter(function(c){
+    return c && c.cards && c.cards.length===3; });
+  p.shownTo=sp.shownTo||{};
+  p.lastTrio=sp.lastTrio||null;
+  return p;
+}
+function serializeGame(){
+  var phase=G.phase;
+  if(phase==="rolling") phase="roll";
+  if(phase==="waiting") phase="decide";
+  return {code:G.code, caseId:G.caseId||null, mode:G.mode, solution:G.solution,
+    publicCards:G.publicCards.slice(), players:G.players.map(serializePlayer),
+    current:G.current, round:G.round, phase:phase,
+    dice:(phase==="roll" ? null : G.dice), suggested:!!G.suggested,
+    lastSuggestion:G.lastSuggestion||null, suspectAt:G.suspectAt,
+    log:G.log.slice(0,80), turnStartNode:G.turnStartNode,
+    elapsed:Math.floor((Date.now()-G.startedAt)/1000)};
+}
+function buildSave(){
+  if(!G || G.over) return null;
+  if(isGuestOnline()){
+    var me=G.players[NET.myIdx];
+    if(!me) return null;
+    /* Convidado: só o meu lugar, minha mão e meu caderno. O estado
+       público volta do anfitrião ao reconectar. */
+    return {v:1, kind:"guest", savedAt:Date.now(), code:NET.code,
+      caseId:G.caseId||null, name:NET.myName||me.name, myIdx:NET.myIdx,
+      hand:me.hand.slice(), publicCards:G.publicCards.slice(),
+      marks:Object.assign({},me.marks), known:Object.assign({},me.known),
+      shownTo:JSON.parse(JSON.stringify(me.shownTo||{}))};
+  }
+  if(isHostOnline()){
+    return {v:1, kind:"host", savedAt:Date.now(), game:serializeGame(),
+      lobby:NET.lobby.map(function(l){
+        return {name:l.name, connected:!!l.connected}; }),
+      chat:NET.chat.slice(-60)};
+  }
+  if(G.mode==="solo" || G.mode==="local")
+    return {v:1, kind:G.mode, savedAt:Date.now(), game:serializeGame()};
+  return null;
+}
+function autosaveNow(){
+  if(autosaveTimer){ clearTimeout(autosaveTimer); autosaveTimer=null; }
+  var save=buildSave();
+  if(save) storageSet(JSON.stringify(save));
+}
+function queueAutosave(){
+  if(!G || G.over || autosaveTimer) return;
+  autosaveTimer=setTimeout(function(){ autosaveTimer=null; autosaveNow(); },300);
+}
+/* Sala ainda no lobby (anfitrião): guarda código e quem já entrou para
+   recarregar não matar a sala antes de começar. */
+function saveHostLobby(){
+  if(NET.role!=="host" || NET.started || !NET.code || !NET.lobby.length) return;
+  storageSet(JSON.stringify({v:1, kind:"host-lobby", savedAt:Date.now(),
+    code:NET.code,
+    lobby:NET.lobby.map(function(l){
+      return {name:l.name, connected:!!l.connected}; }),
+    chat:NET.chat.slice(-60)}));
+}
+function saveGuestLobby(){
+  if(NET.role!=="guest" || NET.started || !NET.code || !NET.myName) return;
+  storageSet(JSON.stringify({v:1, kind:"guest", savedAt:Date.now(),
+    code:NET.code, caseId:null, name:NET.myName, myIdx:NET.myIdx,
+    hand:[], publicCards:[], marks:{}, known:{}, shownTo:{}, lobbyOnly:true}));
+}
+/* Aviso nativo do navegador só durante partida ativa: recarregar,
+   fechar a aba ou navegar para fora pede confirmação. Na tela
+   inicial, no lobby e depois do fim, nenhum aviso. */
+window.addEventListener("beforeunload",function(ev){
+  if(G && !G.over){
+    autosaveNow();
+    ev.preventDefault();
+    ev.returnValue="";
+  }
+});
+window.addEventListener("pagehide",function(){
+  if(G && !G.over) autosaveNow();
+});
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="hidden" && G && !G.over) autosaveNow();
+});
+
+function saveDescription(save){
+  var when="";
+  if(save.savedAt){
+    var d=new Date(save.savedAt);
+    when=" Salva às "+("0"+d.getHours()).slice(-2)+":"+
+      ("0"+d.getMinutes()).slice(-2)+" de "+
+      ("0"+d.getDate()).slice(-2)+"/"+("0"+(d.getMonth()+1)).slice(-2)+".";
+  }
+  if(save.kind==="guest")
+    return "Você estava na sala online <strong>"+esc(save.code)+"</strong> como "+
+      "<strong>"+esc(save.name)+"</strong>."+when+
+      " Continue para reconectar com o mesmo nome e código, retomando seu lugar, suas cartas e seu caderno.";
+  if(save.kind==="host-lobby")
+    return "Sua sala online <strong>"+esc(save.code)+"</strong> estava aberta com "+
+      save.lobby.length+" pessoa(s)."+when+
+      " Continue para reabrir a mesma sala, com o mesmo código.";
+  var g=save.game;
+  var modeLabel = save.kind==="host" ? "online (você é o anfitrião da sala <strong>"+esc(g.code)+"</strong>)"
+    : save.kind==="local" ? "no mesmo aparelho"
+    : "contra a IA";
+  return "Partida "+modeLabel+", rodada <strong>"+g.round+"</strong>, vez de <strong>"+
+    esc(g.players[g.current].name)+"</strong>."+when+
+    (save.kind==="host"
+      ? " Continue para restaurar a sala com o mesmo código — os convidados reconectam com o mesmo nome."
+      : " Continue de onde parou: tabuleiro, cartas, cadernos e registro voltam como estavam.");
+}
+function showResumeOffer(){
+  var box=$("resume-card");
+  if(!box) return;
+  var save=loadSave();
+  if(!save || (G && !G.over)){ box.classList.add("hidden"); return; }
+  $("resume-desc").innerHTML=saveDescription(save);
+  box.classList.remove("hidden");
+}
+function hideResumeOffer(){
+  var box=$("resume-card");
+  if(box) box.classList.add("hidden");
+}
+function resumeSavedGame(){
+  var save=loadSave();
+  if(!save){ hideResumeOffer(); return; }
+  hideResumeOffer();
+  if(save.kind==="guest"){ resumeGuestSave(save); return; }
+  if(save.kind==="host-lobby"){ restoreHostLobby(save); return; }
+  if(save.kind==="host"){ restoreHostRoom(save); return; }
+  restoreFullGame(save);
+}
+function discardSavedGame(){
+  clearSave();
+  privateNotebookCache={};
+  hideResumeOffer();
+  toast("Partida anterior apagada. Comece um caso novo quando quiser.");
+}
+function resumeGuestSave(save){
+  /* Meu caderno volta só neste aparelho; nada dele é enviado. */
+  privateNotebookCache[notebookCacheKey(save.code,save.name)]=
+    {marks:save.marks||{}, known:save.known||{}, caseId:save.caseId||null};
+  setMode("online");
+  $("player-name").value=save.name;
+  $("case-code").value=save.code;
+  setOnlineStatus("Reconectando na sala "+save.code+" como "+save.name+"…");
+  joinRoom();
+}
+function restoreHostLobby(save){
+  NET.role="host"; NET.myIdx=0; NET.code=save.code; NET.started=false;
+  NET.welcomed=true; NET.lobby=save.lobby; NET.conns={};
+  NET.chat=save.chat||[]; NET.gameOverShown=false; NET.transport=null;
+  NET.mqttWrappers={}; NET.reactionAt={}; NET.topicBase=null;
+  NET.keyPromise=null; NET.myName=save.lobby[0].name; NET.mqttStarted=false;
+  NET.pendingRefute={};
+  $("player-name").value=NET.myName;
+  setOnlineBusy(false);
+  setOnlineStatus("");
+  showLobby();
+  broadcastLobby();
+  toast("Sala restaurada com o mesmo código "+save.code+
+    ". Quem já tinha entrado pode voltar com o mesmo nome e código.");
+  reopenHostTransports(save.code);
+}
+function restoreHostRoom(save){
+  NET.role="host"; NET.myIdx=0; NET.code=save.game.code; NET.started=true;
+  NET.welcomed=true;
+  NET.lobby=save.lobby && save.lobby.length ? save.lobby
+    : save.game.players.filter(function(p){ return p.isHuman; })
+        .map(function(p){ return {name:p.name, connected:p.idx===0}; });
+  NET.conns={}; NET.chat=save.chat||[]; NET.gameOverShown=false;
+  NET.transport=null; NET.mqttWrappers={}; NET.reactionAt={};
+  NET.topicBase=null; NET.keyPromise=null; NET.mqttStarted=false;
+  NET.pendingRefute={};
+  NET.myName=save.game.players[0].name;
+  $("player-name").value=NET.myName;
+  restoreFullGame(save);
+  $("board-note").textContent="Sala restaurada com o mesmo código "+save.game.code+
+    ". Peça para os convidados entrarem de novo com o mesmo nome e o mesmo código: "+
+    "cada um retoma o próprio lugar, as próprias cartas e o próprio caderno.";
+  toast("Sala restaurada com o mesmo código "+save.game.code+
+    ". Aguardando os convidados reconectarem…");
+  reopenHostTransports(save.game.code);
+}
+/* Reabre os transportes da sala com o MESMO código: o endereço direto
+   (PeerJS) pode demorar alguns segundos para liberar depois do
+   recarregamento, então tenta de novo; o canal reserva (MQTT) entra
+   na hora, derivado do mesmo código. */
+function reopenHostTransports(code){
+  startHostMqtt();
+  ensurePeerLib().then(function(){
+    if(NET.role==="host" && NET.code===code) tryCreatePeer(0,code);
+  }).catch(function(){
+    if(NET.role==="host" && NET.code===code) hostMqttOnlyRoom(code);
+  });
+}
+function restoreFullGame(save){
+  var g=save.game;
+  gameSeq++;
+  clearFx();
+  closeModal();
+  var players=g.players.map(deserializePlayer);
+  if(save.kind==="host"){
+    players.forEach(function(p){
+      /* Convidados voltam reconectando; até lá a IA cobre o lugar. */
+      p.connected = p.idx===0 || !p.isHuman;
+    });
+  }
+  var humans=players.filter(function(p){ return p.isHuman; }).length;
+  G={id:gameSeq, code:g.code, caseId:g.caseId||null, mode:g.mode,
+    rng:makeRng(g.code+"-retomada-"+Date.now()), solution:g.solution,
+    publicCards:g.publicCards.slice(), players:players, current:g.current,
+    round:g.round, phase:g.phase, dice:g.dice, reachable:{},
+    log:g.log||[], over:false, winner:null,
+    viewIdx:(g.mode==="local" && humans>1) ? null
+      : (g.mode==="online" ? NET.myIdx : 0),
+    suspectAt:g.suspectAt||{}, startedAt:Date.now()-(g.elapsed||0)*1000,
+    elapsed:g.elapsed||0, turnStartNode:g.turnStartNode,
+    suggested:!!g.suggested, lastSuggestion:g.lastSuggestion||null};
+  SUSPECTS.forEach(function(s){
+    if(G.suspectAt[s.id]===undefined) G.suspectAt[s.id]=null; });
+  if(G.phase==="move" && G.dice){
+    var dist=bfsDistances(players[G.current].pos);
+    Object.keys(dist).forEach(function(id){
+      if(dist[id]<=G.dice) G.reachable[id]=dist[id]; });
+  }
+  $("setup-screen").classList.add("hidden");
+  $("lobby-screen").classList.add("hidden");
+  $("game-screen").classList.remove("hidden");
+  $("tab-chat").classList.toggle("hidden", g.mode!=="online");
+  if(g.mode==="online") renderChat();
+  $("case-code-label").textContent=g.code;
+  startTimer();
+  renderAll();
+  window.scrollTo({top:0});
+  addLog(save.kind==="host"
+    ? "A sala foi <strong>restaurada</strong> com o mesmo código <strong>"+esc(g.code)+
+      "</strong>. Os convidados reconectam com o mesmo nome para retomar seus lugares."
+    : "Partida <strong>retomada</strong> de onde parou. Boa investigação!", true);
+  resumeTurnFlow();
+  queueAutosave();
+}
+function resumeTurnFlow(){
+  if(!G || G.over) return;
+  var p=G.players[G.current];
+  if(p.eliminated){ advanceTurn(); return; }
+  if(G.phase==="suggesting" && G.lastSuggestion){ resumeSuggestion(); return; }
+  if(G.mode==="local" && isLocalHuman(p) &&
+     G.players.filter(function(x){ return x.isHuman; }).length>1){
+    /* Mesmo aparelho: ninguém vê o caderno do outro na retomada. */
+    G.viewIdx=null; renderHand(); renderNotebook();
+    setStatus("Partida retomada","Rodada "+G.round,
+      "É a vez de <strong>"+esc(p.name)+"</strong>. Entregue o aparelho sem olhar as cartas dos outros.");
+    setActions("");
+    showModal(
+      '<div class="big-emoji-free">?</div><h2>Partida retomada</h2>'+
+      '<p>É a vez de <strong>'+esc(p.name)+'</strong>. Passe o aparelho para ele(a) — '+
+      'suas cartas e seu caderno voltam como estavam.</p>'+
+      '<div class="modal-actions"><button type="button" class="primary-btn" id="resume-handoff-ok">Sou '+
+      esc(p.name)+', continuar</button></div>');
+    $("resume-handoff-ok").addEventListener("click",function(){
+      closeModal(); G.viewIdx=p.idx; renderHand(); renderNotebook();
+      humanPhaseUI(p);
+    });
+    return;
+  }
+  if(isLocalHuman(p)){ humanPhaseUI(p); return; }
+  if(isRemoteHuman(p)){
+    G.viewIdx=NET.myIdx; renderHand(); renderNotebook();
+    setStatus("Vez de "+p.name,"Online · Rodada "+G.round,
+      "<strong>"+esc(p.name)+"</strong> está jogando da casa dele(a). Acompanhe pelo tabuleiro.");
+    setActions("");
+    syncBroadcastNow();
+    return;
+  }
+  /* IA (ou convidado ainda reconectando): retoma o turno dela. */
+  G.viewIdx=(G.mode==="local") ? null : (isOnline() ? NET.myIdx : 0);
+  renderHand(); renderNotebook();
+  setStatus(p.name+" está investigando",
+    (p.isHuman ? "IA assumiu até ele(a) reconectar" : "Detetive IA")+" · Rodada "+G.round,
+    "Observe os movimentos de <strong>"+esc(p.name)+"</strong>.");
+  setActions("");
+  if(G.phase==="roll") botTurn(p,G.id);
+  else botContinue(p,G.id);
+}
+function humanPhaseUI(p){
+  if(G.phase==="move" && G.dice){
+    var dist=bfsDistances(p.pos);
+    G.reachable={};
+    Object.keys(dist).forEach(function(id){
+      if(dist[id]<=G.dice) G.reachable[id]=dist[id]; });
+    setStatus("Você tirou "+G.dice,"Rodada "+G.round,
+      "Toque num <strong>cômodo ou corredor destacado</strong> para caminhar até lá. "+
+      "Entrar num cômodo permite fazer uma sugestão. Tocar onde você já está significa ficar.");
+    setActions(diceHTML(G.dice,"settled")+
+      '<button type="button" class="danger-btn" id="accuse-btn2">Acusação final</button>');
+    $("accuse-btn2").addEventListener("click",function(){ openAccusation(p); });
+    renderBoard();
+    return;
+  }
+  if(G.phase==="decide"){
+    if(G.suggested && G.lastSuggestion){
+      var refuter=(G.lastSuggestion.refuterIdx===null ||
+                   G.lastSuggestion.refuterIdx===undefined)
+        ? null : G.players[G.lastSuggestion.refuterIdx];
+      afterSuggestionHuman(p,{refuter:refuter,cardId:null});
+    } else {
+      afterHumanMove(p,p.pos);
+    }
+    return;
+  }
+  G.phase="roll"; G.dice=null;
+  humanRollPhase(p);
+}
+function resumeSuggestion(){
+  var ls=G.lastSuggestion;
+  var suggester=G.players[ls.suggesterIdx];
+  var trio=[ls.suspect,ls.weapon,ls.room];
+  var refuter=(ls.refuterIdx===null || ls.refuterIdx===undefined)
+    ? null : G.players[ls.refuterIdx];
+  var done=function(result){ afterSuggestionHuman(suggester,result); };
+  if(!refuter){
+    G.phase="decide";
+    done({refuter:null,cardId:null});
+    return;
+  }
+  if(isLocalHuman(refuter)){
+    askRefuteChoice(suggester,refuter,trio,done);
+    return;
+  }
+  if(isHostOnline() && refuter.isHuman && refuter.idx!==0){
+    NET.pendingRefute[refuter.idx]={trio:trio, refuter:refuter,
+      deliver:function(cardId){
+        deliverRefutation(suggester,refuter,cardId,done); }};
+    if(refuter.connected)
+      sendToGuest(refuter.idx,{type:"refute-request",
+        suggesterName:suggester.name, suggesterIdx:suggester.idx,
+        suspect:trio[0], weapon:trio[1],
+        room:trio[2],
+        cards:refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; })});
+    G.viewIdx=NET.myIdx; renderHand(); renderNotebook();
+    setStatus(refuter.name+" vai refutar","Online · Rodada "+G.round,
+      "<strong>"+esc(refuter.name)+"</strong> tem uma das cartas da sugestão de <strong>"+
+      esc(suggester.name)+"</strong> e mostra uma em segredo assim que reconectar.");
+    setActions("");
+    syncBroadcastNow();
+    return;
+  }
+  /* IA refuta, como faria sem a interrupção. */
+  setTimeout(function(){
+    if(!G || G.over || G.phase!=="suggesting") return;
+    var cards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
+    if(!cards.length){ G.phase="decide"; done({refuter:null,cardId:null}); return; }
+    var shown=refuter.shownTo[suggester.idx]||{};
+    var preferred=cards.filter(function(id){ return shown[id]; });
+    deliverRefutation(suggester,refuter,
+      preferred.length ? preferred[0] : pick(cards,G.rng), done);
+  },700);
 }
 
 function startGame(code, mode, humanCount, firstName, opts){
@@ -2184,7 +2691,9 @@ function startGame(code, mode, humanCount, firstName, opts){
   });
 
   G = {
-    id:gameSeq, code:code, mode:mode, rng:rng, solution:solution,
+    id:gameSeq, code:code, caseId:opts.caseId ||
+      (code+"-"+Date.now()+"-"+Math.floor(Math.random()*1e9)),
+    mode:mode, rng:rng, solution:solution,
     publicCards:publicCards, players:players, current:0, round:1,
     phase:"roll", dice:null, reachable:{}, log:[], over:false, winner:null,
     viewIdx:(mode==="online"?NET.myIdx:0), suspectAt:{}, startedAt:Date.now(), elapsed:0,
@@ -2203,9 +2712,11 @@ function startGame(code, mode, humanCount, firstName, opts){
   startTimer();
   sndDeal();
   if(opts.beforeBegin) opts.beforeBegin();
+  hideResumeOffer();
   renderAll();
   window.scrollTo({top:0});
   beginTurn(true);
+  queueAutosave();
 }
 
 function startTimer(){
@@ -2214,6 +2725,7 @@ function startTimer(){
     if(!G || G.over) return;
     G.elapsed=Math.floor((Date.now()-G.startedAt)/1000);
     renderMeta();
+    if(G.elapsed%15===0) queueAutosave();
   },1000);
 }
 function fmtTime(s){
@@ -2228,6 +2740,7 @@ function addLog(html,major){
   if(!G) return;
   G.log.unshift({html:html,major:!!major});
   renderLog();
+  queueAutosave();
 }
 
 /* ================= Renderização ================= */
@@ -2295,6 +2808,7 @@ function renderBoard(){
     })(id);
   }
   if(isHostOnline() && !Object.keys(walkVisual).length) syncBroadcast();
+  queueAutosave();
 }
 function cardHTML(cardId){
   var c=CARDS[cardId];
@@ -2306,14 +2820,15 @@ function cardHTML(cardId){
 }
 function renderHand(){
   var title=$("hand-title"), box=$("hand-cards");
-  if(G.viewIdx===null || G.viewIdx===undefined){
+  var owner=notebookOwner();
+  if(!owner){
     title.textContent="Cartas ocultas";
     box.innerHTML='<div class="card back"></div><div class="card back"></div><div class="card back"></div><div class="card back"></div>';
   } else {
-    var p=G.players[G.viewIdx];
+    var p=owner;
     title.textContent = (G.mode==="local" ? "Cartas de "+p.name : "Suas cartas");
     box.innerHTML = p.hand.map(cardHTML).join("");
-    var handKey = G.id+":"+G.viewIdx;
+    var handKey = G.id+":"+p.idx;
     if(handKey!==lastHandAnimKey){
       lastHandAnimKey = handKey;
       box.classList.add("deal-in");
@@ -2324,16 +2839,18 @@ function renderHand(){
 }
 function renderNotebook(){
   var pane=$("notebook-pane");
-  if(G.viewIdx===null || G.viewIdx===undefined){
+  var p=notebookOwner();
+  if(!p){
     pane.innerHTML='<p class="nb-hint">O caderno aparece na vez de cada pessoa, para ninguém ver as anotações dos outros.</p>';
     return;
   }
-  var p=G.players[G.viewIdx];
   var rem={suspect:0,weapon:0,room:0};
   ALL_CARD_IDS.forEach(function(id){
     if(!p.known[id] && p.marks[id]!=="x") rem[CARDS[id].cat]++;
   });
-  var html='<p class="nb-summary">Ainda possíveis: <strong>'+rem.suspect+' suspeitos</strong> · <strong>'+
+  var html='<p class="nb-summary">'+
+    (G.mode==="local" ? "Caderno de <strong>"+esc(p.name)+"</strong> · " : "Seu caderno, só você vê · ")+
+    'ainda possíveis: <strong>'+rem.suspect+' suspeitos</strong> · <strong>'+
     rem.weapon+' armas</strong> · <strong>'+rem.room+' cômodos</strong></p>';
   ["suspect","weapon","room"].forEach(function(cat){
     html+='<div class="nb-cat">'+CAT_LABEL[cat]+'s</div>';
@@ -2351,13 +2868,17 @@ function renderNotebook(){
     });
   });
   html+='<p class="nb-hint">Toque numa linha para anotar: <strong>?</strong> suspeito · <strong>✕</strong> eliminado · <strong>!</strong> é esse. '+
-    'Cartas da sua mão, pistas públicas e cartas que lhe mostrarem são riscadas automaticamente.</p>';
+    'Este caderno é só seu: ninguém mais vê suas anotações. Só são riscadas automaticamente as cartas da sua mão, '+
+    'as pistas públicas e as cartas que mostrarem para você — o resto você deduz e anota.</p>';
   pane.innerHTML=html;
   pane.querySelectorAll(".nb-row:not([disabled])").forEach(function(btn){
     btn.addEventListener("click",function(){
       var id=btn.getAttribute("data-card");
       var cur=p.marks[id]||"";
       p.marks[id] = cur===""?"?":cur==="?"?"x":cur==="x"?"!":"";
+      /* Marca manual é privada: fica neste aparelho, nunca é enviada. */
+      savePrivateNotebook(p);
+      queueAutosave();
       sndTick();
       renderNotebook();
     });
@@ -2758,6 +3279,92 @@ function afterSuggestionHuman(p,result){
   renderAll();
 }
 
+/* Entrega a carta refutada só a quem sugeriu e marca só no caderno
+   dele. Reusada ao restaurar uma sala interrompida no meio da refutação. */
+function deliverRefutation(suggester,refuter,cardId,done){
+  /* Sugestão concluída: volta a "decide" para o turno poder seguir
+     (acusar ou encerrar) também quando quem sugeriu é a IA. */
+  G.phase="decide";
+  /* O sugerente aprende a carta; o refutador registra o que já mostrou. */
+  markKnown(suggester,cardId,"mostrada por "+refuter.name);
+  if(!refuter.shownTo[suggester.idx]) refuter.shownTo[suggester.idx]={};
+  refuter.shownTo[suggester.idx][cardId]=true;
+  addLog("<strong>"+esc(refuter.name)+"</strong> mostrou uma carta para <strong>"+esc(suggester.name)+"</strong>.");
+  if(!refuter.isHuman && suggester.isHuman) maybeAiReaction("refuted-by-bot",suggester,refuter);
+  if(!suggester.isHuman && refuter.isHuman) maybeAiReaction("bot-refuted",suggester,refuter);
+  if(isLocalHuman(suggester)){
+    sndReveal();
+    buzz("card");
+    var reveal=function(){
+      showModal('<h2>'+esc(refuter.name)+' refutou</h2>'+
+        '<p>Em segredo, <strong>'+esc(refuter.name)+'</strong> mostrou esta carta para você. Ela não está no envelope — já risquei no seu caderno.</p>'+
+        '<div class="reveal-card">'+cardHTML(cardId)+'</div>'+
+        '<div class="modal-actions"><button type="button" class="primary-btn" id="ref-ok">Anotado, continuar</button></div>');
+      $("ref-ok").addEventListener("click",function(){
+        closeModal(); renderNotebook();
+        done({refuter:refuter,cardId:cardId});
+      });
+    };
+    if(G.mode==="local" && refuter.isHuman){
+      /* Esconde mão e caderno de quem refutou antes de passar de volta. */
+      G.viewIdx=null; renderHand(); renderNotebook();
+      showModal('<h2>Passe o aparelho de volta</h2>'+
+        '<p>Entregue para <strong>'+esc(suggester.name)+'</strong>, sem mostrar a tela.</p>'+
+        '<div class="modal-actions"><button type="button" class="primary-btn" id="back-ok">Sou '+esc(suggester.name)+'</button></div>');
+      $("back-ok").addEventListener("click",function(){ G.viewIdx=suggester.idx; renderHand(); renderNotebook(); reveal(); });
+    } else reveal();
+  } else {
+    sndRefutePublic();
+    /* A carta vai só para o aparelho de quem sugeriu. */
+    if(isRemoteHuman(suggester))
+      sendToGuest(suggester.idx,{type:"reveal",cardId:cardId,refuterName:refuter.name});
+    done({refuter:refuter,cardId:cardId});
+  }
+}
+
+
+/* Quem refuta neste aparelho escolhe a carta em segredo. No mesmo
+   aparelho, mão e caderno ficam ocultos ao passar de um para outro. */
+function askRefuteChoice(suggester,refuter,trio,done){
+  var suspectId=trio[0], weaponId=trio[1], roomId=trio[2];
+  var refuterCards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
+  sndCard();
+  buzz("refute");
+  var choose=function(){
+    G.viewIdx=refuter.idx; renderHand(); renderNotebook();
+    var modal=showModal(
+      '<h2>Você precisa refutar</h2>'+
+      '<p><strong>'+esc(suggester.name)+'</strong> sugeriu '+esc(CARDS[suspectId].name)+', com '+
+      esc(CARDS[weaponId].name)+', em '+esc(CARDS[roomId].name)+'.</p>'+
+      '<p>Você tem '+(refuterCards.length>1?"estas cartas":"esta carta")+' da sugestão. Escolha qual mostrar — só <strong>'+
+      esc(suggester.name)+'</strong> vai ver.</p>'+
+      '<div class="pick-grid" style="margin-top:8px">'+
+        refuterCards.map(function(id){
+          return '<button type="button" class="pick-btn" data-show="'+id+'">'+
+            '<img class="thumb" src="'+CARDS[id].img+'" alt="" style="border-color:'+CARDS[id].color+'" />'+esc(CARDS[id].name)+'</button>';
+        }).join("")+
+      '</div>'
+    );
+    modal.querySelectorAll("[data-show]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var cardId=btn.getAttribute("data-show");
+        closeModal();
+        if(G.mode==="local" && !suggester.isHuman){
+          G.viewIdx=null; renderHand(); renderNotebook();
+        }
+        deliverRefutation(suggester,refuter,cardId,done);
+      });
+    });
+  };
+  if(G.mode==="local" && suggester.idx!==refuter.idx){
+    G.viewIdx=null; renderHand(); renderNotebook();
+    showModal('<h2>Passe o aparelho</h2>'+
+      '<p><strong>'+esc(refuter.name)+'</strong> tem uma carta para mostrar em segredo. Entregue o aparelho para ele(a).</p>'+
+      '<div class="modal-actions"><button type="button" class="primary-btn" id="pass-ok">Sou '+esc(refuter.name)+'</button></div>');
+    $("pass-ok").addEventListener("click",choose);
+  } else choose();
+}
+
 /* Executa a sugestão; chama done({refuter, cardId|null}) ao terminar,
    pausando para escolhas humanas de refutação quando necessário. */
 function doSuggestion(suggester,suspectId,weaponId,roomId,done){
@@ -2794,9 +3401,11 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
     addLog(passers.map(function(x){ return "<strong>"+esc(x.name)+"</strong>"; }).join(" e ")+
       (passers.length>1 ? " não tinham" : " não tinha")+" nenhuma dessas cartas.");
   }
-  /* Todos observam quem não pôde refutar e quem refutou (sem ver a carta). */
+  /* Quem assistiu só sabe o público: a sugestão e quem refutou (o
+     registro mostra isso). Nenhuma marca automática nasce da carta
+     mostrada a outro jogador — a dedução oculta é só da IA. */
   G.players.forEach(function(obs){
-    if(refuter && obs.idx!==suggester.idx && obs.idx!==refuter.idx){
+    if(refuter && !obs.isHuman && obs.idx!==suggester.idx && obs.idx!==refuter.idx){
       obs.constraints.push({player:refuter.idx,cards:trio.slice()});
       deduce(obs);
     }
@@ -2823,85 +3432,14 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
   }
 
   var refuterCards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
-
-  function deliver(cardId){
-    /* Sugestão concluída: volta a "decide" para o turno poder seguir
-       (acusar ou encerrar) também quando quem sugeriu é a IA. */
-    G.phase="decide";
-    /* O sugerente aprende a carta; o refutador registra o que já mostrou. */
-    markKnown(suggester,cardId,"mostrada por "+refuter.name);
-    if(!refuter.shownTo[suggester.idx]) refuter.shownTo[suggester.idx]={};
-    refuter.shownTo[suggester.idx][cardId]=true;
-    addLog("<strong>"+esc(refuter.name)+"</strong> mostrou uma carta para <strong>"+esc(suggester.name)+"</strong>.");
-    if(!refuter.isHuman && suggester.isHuman) maybeAiReaction("refuted-by-bot",suggester,refuter);
-    if(!suggester.isHuman && refuter.isHuman) maybeAiReaction("bot-refuted",suggester,refuter);
-    if(isLocalHuman(suggester)){
-      sndReveal();
-      buzz("card");
-      var reveal=function(){
-        showModal('<h2>'+esc(refuter.name)+' refutou</h2>'+
-          '<p>Em segredo, <strong>'+esc(refuter.name)+'</strong> mostrou esta carta para você. Ela não está no envelope — já risquei no seu caderno.</p>'+
-          '<div class="reveal-card">'+cardHTML(cardId)+'</div>'+
-          '<div class="modal-actions"><button type="button" class="primary-btn" id="ref-ok">Anotado, continuar</button></div>');
-        $("ref-ok").addEventListener("click",function(){
-          closeModal(); renderNotebook();
-          done({refuter:refuter,cardId:cardId});
-        });
-      };
-      if(G.mode==="local" && refuter.isHuman){
-        showModal('<h2>Passe o aparelho de volta</h2>'+
-          '<p>Entregue para <strong>'+esc(suggester.name)+'</strong>, sem mostrar a tela.</p>'+
-          '<div class="modal-actions"><button type="button" class="primary-btn" id="back-ok">Sou '+esc(suggester.name)+'</button></div>');
-        $("back-ok").addEventListener("click",function(){ G.viewIdx=suggester.idx; renderHand(); renderNotebook(); reveal(); });
-      } else reveal();
-    } else {
-      sndRefutePublic();
-      /* A carta vai só para o aparelho de quem sugeriu. */
-      if(isRemoteHuman(suggester))
-        sendToGuest(suggester.idx,{type:"reveal",cardId:cardId,refuterName:refuter.name});
-      done({refuter:refuter,cardId:cardId});
-    }
-  }
+  function deliver(cardId){ deliverRefutation(suggester,refuter,cardId,done); }
 
   if(isLocalHuman(refuter)){
-    sndCard();
-    buzz("refute");
-    var choose=function(){
-      G.viewIdx=refuter.idx; renderHand(); renderNotebook();
-      var modal=showModal(
-        '<h2>Você precisa refutar</h2>'+
-        '<p><strong>'+esc(suggester.name)+'</strong> sugeriu '+esc(CARDS[suspectId].name)+', com '+
-        esc(CARDS[weaponId].name)+', em '+esc(CARDS[roomId].name)+'.</p>'+
-        '<p>Você tem '+(refuterCards.length>1?"estas cartas":"esta carta")+' da sugestão. Escolha qual mostrar — só <strong>'+
-        esc(suggester.name)+'</strong> vai ver.</p>'+
-        '<div class="pick-grid" style="margin-top:8px">'+
-          refuterCards.map(function(id){
-            return '<button type="button" class="pick-btn" data-show="'+id+'">'+
-              '<img class="thumb" src="'+CARDS[id].img+'" alt="" style="border-color:'+CARDS[id].color+'" />'+esc(CARDS[id].name)+'</button>';
-          }).join("")+
-        '</div>'
-      );
-      modal.querySelectorAll("[data-show]").forEach(function(btn){
-        btn.addEventListener("click",function(){
-          var cardId=btn.getAttribute("data-show");
-          closeModal();
-          if(G.mode==="local" && !suggester.isHuman){
-            G.viewIdx=null; renderHand(); renderNotebook();
-          }
-          deliver(cardId);
-        });
-      });
-    };
-    if(G.mode==="local" && suggester.idx!==refuter.idx){
-      G.viewIdx=null; renderHand(); renderNotebook();
-      showModal('<h2>Passe o aparelho</h2>'+
-        '<p><strong>'+esc(refuter.name)+'</strong> tem uma carta para mostrar em segredo. Entregue o aparelho para ele(a).</p>'+
-        '<div class="modal-actions"><button type="button" class="primary-btn" id="pass-ok">Sou '+esc(refuter.name)+'</button></div>');
-      $("pass-ok").addEventListener("click",choose);
-    } else choose();
+    askRefuteChoice(suggester,refuter,trio,done);
   } else if(isRemoteHuman(refuter)){
     NET.pendingRefute[refuter.idx]={trio:trio, deliver:deliver, refuter:refuter};
     sendToGuest(refuter.idx,{type:"refute-request",suggesterName:suggester.name,
+      suggesterIdx:suggester.idx,
       suspect:suspectId,weapon:weaponId,room:roomId,cards:refuterCards});
     setStatus(refuter.name+" vai refutar","Online · Rodada "+G.round,
       "<strong>"+esc(refuter.name)+"</strong> tem uma das cartas e está escolhendo qual mostrar "+
@@ -3001,6 +3539,7 @@ function gameOver(winner,how){
   if(!G || G.endStarted) return;
   G.endStarted=true;
   G.over=true; G.winner=winner; G.phase="over"; G.overHow=how;
+  clearSave(); /* partida encerrada não é oferecida para continuar */
   if(timerInt) clearInterval(timerInt);
   G.elapsed=Math.floor((Date.now()-G.startedAt)/1000);
   renderAll();
@@ -3110,6 +3649,7 @@ function backToSetup(){
   $("lobby-screen").classList.add("hidden");
   $("setup-screen").classList.remove("hidden");
   window.scrollTo({top:0});
+  showResumeOffer();
 }
 
 /* ================= IA dos detetives ================= */
@@ -3238,8 +3778,9 @@ function openRules(){
     '<li><strong>Na sua vez:</strong> role o dado e toque num cômodo ou corredor destacado para caminhar.</li>'+
     '<li><strong>Sugestão:</strong> ao entrar num cômodo, sugira um suspeito e uma arma. O suspeito é trazido para lá. '+
     'O próximo detetive (na ordem) que tiver uma das três cartas é obrigado a mostrar uma delas só para você.</li>'+
-    '<li><strong>Caderno:</strong> cartas da sua mão, pistas públicas e cartas mostradas a você são riscadas automaticamente. '+
-    'Anote o resto tocando nas linhas (?, ✕, !).</li>'+
+    '<li><strong>Caderno individual:</strong> cada detetive tem o seu, e ninguém vê o dos outros. '+
+    'Só são riscadas automaticamente as cartas da sua mão, as pistas públicas e as cartas mostradas para você. '+
+    'Quando outro jogador recebe uma refutação, nada é marcado no seu caderno: você deduz sozinho e anota tocando nas linhas (?, ✕, !).</li>'+
     '<li><strong>Ninguém refutou?</strong> Se você também não tem aquelas cartas, elas estão no envelope. Acuse!</li>'+
     '<li><strong>Acusação final:</strong> pode ser feita em qualquer momento da sua vez. Acertou os três, venceu. '+
     'Errou, está fora da disputa — mas continua mostrando cartas nas sugestões dos outros.</li>'+
@@ -3259,7 +3800,9 @@ function openRules(){
     'sobre o seu peão e entram no registro e na conversa da sala.</li>'+
     '<li><strong>Online com amigos:</strong> uma pessoa cria a sala e passa o código; as outras abrem o link do jogo, '+
     'digitam o nome e o código e entram na mesma partida, cada uma em sua casa. Turnos, peões e sugestões são sincronizados; '+
-    'suas cartas e as cartas que lhe mostrarem só aparecem no seu aparelho. Quem cria a sala mantém o jogo aberto até o fim.</li>'+
+    'suas cartas, as cartas que lhe mostrarem e o seu caderno só aparecem no seu aparelho. Quem cria a sala mantém o jogo aberto até o fim.</li>'+
+    '<li><strong>Recarregou sem querer?</strong> Durante a partida, o navegador avisa antes de sair ou atualizar a página. '+
+    'Se recarregar mesmo assim, ao abrir de novo o jogo oferece continuar a partida de onde parou, em vez de recomeçar do zero.</li>'+
     '</ul>'+
     '<div class="modal-actions"><button type="button" class="primary-btn" id="rules-close">Entendi, de volta ao caso</button></div>',
     {close:true, closeLabel:"Fechar as regras"}
@@ -3317,7 +3860,8 @@ function teardownNet(){
     gameOverShown:false, leaving:false, welcomed:false, transport:null,
     peerConn:null, mqttClients:[], mqttClient:null, mqttClientId:null,
     mqttHostConn:null, mqttWrappers:{}, mqttQueue:null, mqttRecvQueue:null,
-    keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}};
+    keyPromise:null, keyCode:null, topicBase:null, reactionAt:{}, myName:null,
+    mqttStarted:false};
 }
 function sendToGuest(idx,msg){
   var c=NET.conns[idx];
@@ -3325,6 +3869,29 @@ function sendToGuest(idx,msg){
 }
 function broadcastToGuests(msg){
   Object.keys(NET.conns).forEach(function(k){ sendToGuest(k,msg); });
+}
+/* Reconexão de um convidado: ele recebe de volta só o que é dele —
+   a própria mão e as cartas que já foram mostradas para ele. O
+   caderno manual dele nunca passou pelo anfitrião; volta do aparelho
+   dele. Se havia uma refutação pendente dele, o pedido é reenviado. */
+function sendGuestReconnect(p){
+  sendToGuest(p.idx,{type:"game-start",yourIdx:p.idx,code:NET.code,
+    caseId:G.caseId||null, name:p.name, hand:p.hand,
+    publicCards:G.publicCards,chat:NET.chat,reconnect:true});
+  var knownCards=Object.keys(p.known)
+    .filter(function(id){ return String(p.known[id]).indexOf("mostrada por")===0; })
+    .map(function(id){ return {id:id,why:p.known[id]}; });
+  if(knownCards.length)
+    sendToGuest(p.idx,{type:"known-cards",cards:knownCards});
+  var pend=NET.pendingRefute[p.idx];
+  if(pend && G.phase==="suggesting"){
+    var suggester=G.players[G.lastSuggestion.suggesterIdx];
+    sendToGuest(p.idx,{type:"refute-request",
+      suggesterName:suggester ? suggester.name : "",
+      suggesterIdx:suggester ? suggester.idx : null,
+      suspect:pend.trio[0], weapon:pend.trio[1], room:pend.trio[2],
+      cards:p.hand.filter(function(id){ return pend.trio.indexOf(id)>=0; })});
+  }
 }
 function guestAct(msg){
   msg.type="action";
@@ -3339,7 +3906,8 @@ function guestAct(msg){
 /* ---------- estado público sincronizado ---------- */
 function makeSnapshot(){
   return {
-    type:"snapshot", code:G.code, current:G.current, round:G.round,
+    type:"snapshot", code:G.code, caseId:G.caseId||null,
+    current:G.current, round:G.round,
     phase:G.phase, dice:G.dice, suggested:G.suggested,
     turnStartNode:G.turnStartNode, lastSuggestion:G.lastSuggestion||null,
     players:G.players.map(function(p){
@@ -3387,6 +3955,7 @@ function hostRelayChat(name,text){
   if(NET.chat.length>120) NET.chat=NET.chat.slice(-120);
   renderChat();
   broadcastToGuests({type:"chat",name:name,text:text});
+  queueAutosave();
 }
 /* Reação de um convidado: valida frase e ritmo (anti-spam), mostra aqui
    e repassa para os outros convidados. O registro entra pelo snapshot e
@@ -3432,7 +4001,7 @@ async function botDecideAccuseOrEnd(p,seq){
 }
 async function botFinishAfterSuggestion(p,seq,result){
   if(seq!==gameSeq || !G || G.over) return;
-  if(p.connected){ afterSuggestionHuman(p,result); return; }
+  if(p.connected && G.mode==="online"){ afterSuggestionHuman(p,result); return; }
   if(result && !result.refuter && G.lastSuggestion){
     var trio=[G.lastSuggestion.suspect,G.lastSuggestion.weapon,G.lastSuggestion.room];
     var allUnknown=trio.every(function(id){ return !p.known[id]; });
@@ -3443,14 +4012,14 @@ async function botFinishAfterSuggestion(p,seq,result){
   }
   await delay(REDUCED?100:500);
   if(seq!==gameSeq || !G || G.over || G.players[G.current]!==p) return;
-  if(p.connected){ afterSuggestionHuman(p,result); return; }
+  if(p.connected && G.mode==="online"){ afterSuggestionHuman(p,result); return; }
   await botDecideAccuseOrEnd(p,seq);
 }
 async function botContinue(p,seq){
   function alive(){ return seq===gameSeq && G && !G.over && G.players[G.current]===p; }
   await delay(REDUCED?150:700);
   if(!alive()) return;
-  if(p.connected){ syncBroadcastNow(); return; }
+  if(p.connected && G.mode==="online"){ syncBroadcastNow(); return; }
   if(G.phase==="move"){
     var reachable=Object.keys(G.reachable).map(function(id){ return Number(id); });
     var dest=botChooseMove(p,reachable);
@@ -3462,7 +4031,7 @@ async function botContinue(p,seq){
     renderBoard(); syncBroadcastNow();
     await delay(REDUCED?100:600);
     if(!alive()) return;
-    if(p.connected){ syncBroadcastNow(); return; }
+    if(p.connected && G.mode==="online"){ syncBroadcastNow(); return; }
   }
   if(G.phase!=="decide") return;
   var room2=roomOfNode(p.pos);
@@ -3630,7 +4199,8 @@ function makeMqttConn(client,brokerUrl,clientId){
   return conn;
 }
 function startHostMqtt(){
-  if(NET.role!=="host" || !NET.code) return;
+  if(NET.role!=="host" || !NET.code || NET.mqttStarted) return;
+  NET.mqttStarted=true;
   ensureMqttLib().then(deriveTopicBase).then(function(){
     if(NET.role!=="host") return;
     MQTT_BROKERS.forEach(function(brokerUrl){
@@ -3680,6 +4250,7 @@ function startGuestMqtt(name,code,brokerIdx){
     setOnlineBusy(false);
     setOnlineStatus("Não encontrei a sala "+code+". Confira o código e se quem criou a sala "+
       "está com o jogo aberto, depois tente de novo.",true);
+    showResumeOffer();
     return;
   }
   setOnlineStatus("A conexão direta não passou nesta rede. Tentando o canal reserva da sala "+code+"…");
@@ -3750,28 +4321,32 @@ function startGuestMqtt(name,code,brokerIdx){
 function createRoom(){
   var name=$("player-name").value.trim().slice(0,18);
   if(!name){ setOnlineStatus("Digite seu nome de detetive antes de criar a sala.",true); return; }
+  clearSave(); /* sala nova substitui qualquer partida salva */
+  hideResumeOffer();
   setOnlineBusy(true);
   setOnlineStatus("Criando a sala…");
   NET.role="host"; NET.myIdx=0; NET.started=false; NET.welcomed=true;
   NET.lobby=[{name:name,connected:true}]; NET.conns={}; NET.chat=[];
   NET.gameOverShown=false; NET.transport=null; NET.mqttWrappers={}; NET.reactionAt={};
-  NET.topicBase=null; NET.keyPromise=null;
+  NET.topicBase=null; NET.keyPromise=null; NET.myName=name; NET.mqttStarted=false;
   ensurePeerLib().then(function(){
     tryCreatePeer(0);
   }).catch(function(){
     hostMqttOnlyRoom();
   });
 }
-function hostMqttOnlyRoom(){
-  NET.code=randomCode();
+function hostMqttOnlyRoom(fixedCode){
+  NET.code=fixedCode || randomCode();
   setOnlineBusy(false);
   setOnlineStatus("");
-  showLobby();
-  broadcastLobby();
+  if(!(NET.started && G)){
+    showLobby();
+    broadcastLobby();
+  }
   startHostMqtt();
 }
-function tryCreatePeer(tries){
-  var code=randomCode();
+function tryCreatePeer(tries,fixedCode){
+  var code=fixedCode || randomCode();
   NET.code=code;
   var peer;
   try{ peer=new Peer(peerIdForCode(code),{debug:0}); }
@@ -3784,23 +4359,40 @@ function tryCreatePeer(tries){
     if(NET.peer!==peer) return;
     setOnlineBusy(false);
     setOnlineStatus("");
-    showLobby();
-    broadcastLobby();
+    if(NET.started && G){
+      /* Sala restaurada já está no ar com o mesmo código. */
+      syncBroadcastNow();
+    } else {
+      showLobby();
+      broadcastLobby();
+    }
     startHostMqtt();
   });
   peer.on("connection",function(conn){ hostOnConnection(conn); });
   peer.on("disconnected",function(){ try{ peer.reconnect(); }catch(e){} });
   peer.on("error",function(err){
     if(NET.peer!==peer) return;
-    if(err && err.type==="unavailable-id" && tries<6){
+    if(err && err.type==="unavailable-id" && tries<8){
       try{ peer.destroy(); }catch(e){}
-      tryCreatePeer(tries+1);
+      if(fixedCode){
+        /* Depois de recarregar, o endereço antigo pode demorar a
+           liberar: espera e tenta o MESMO código de novo. */
+        setTimeout(function(){
+          if(NET.role==="host" && NET.code===fixedCode)
+            tryCreatePeer(tries+1,fixedCode);
+        },1500);
+      } else tryCreatePeer(tries+1);
       return;
     }
     if(!NET.started && $("lobby-screen").classList.contains("hidden")){
       try{ peer.destroy(); }catch(e){}
       if(NET.peer===peer) NET.peer=null;
-      hostMqttOnlyRoom();
+      hostMqttOnlyRoom(fixedCode);
+    } else if(fixedCode && NET.started){
+      /* Direto não abriu, mas o canal reserva mantém o mesmo código. */
+      try{ peer.destroy(); }catch(e){}
+      if(NET.peer===peer) NET.peer=null;
+      startHostMqtt();
     } else {
       toast("A conexão da sala oscilou. Mantenha o jogo aberto.");
     }
@@ -3840,10 +4432,10 @@ function hostHandleJoin(conn,msg){
       var p=G.players[conn._seat];
       p.connected=true;
       NET.conns[p.idx]=conn;
-      sendToGuest(p.idx,{type:"game-start",yourIdx:p.idx,code:NET.code,
-        hand:p.hand,publicCards:G.publicCards,chat:NET.chat,reconnect:true});
+      sendGuestReconnect(p);
       renderPlayers();
       syncBroadcastNow();
+      queueAutosave();
     } else {
       sendToGuest(conn._seat,{type:"welcome",yourIdx:conn._seat,code:NET.code});
       broadcastLobby();
@@ -3860,12 +4452,7 @@ function hostHandleJoin(conn,msg){
       back.connected=true;
       conn._seat=back.idx;
       NET.conns[back.idx]=conn;
-      sendToGuest(back.idx,{type:"game-start",yourIdx:back.idx,code:NET.code,
-        hand:back.hand,publicCards:G.publicCards,chat:NET.chat,reconnect:true});
-      var knownCards=Object.keys(back.known)
-        .filter(function(id){ return String(back.known[id]).indexOf("mostrada por")===0; })
-        .map(function(id){ return {id:id,why:back.known[id]}; });
-      if(knownCards.length) sendToGuest(back.idx,{type:"known-cards",cards:knownCards});
+      sendGuestReconnect(back);
       addLog("<strong>"+esc(back.name)+"</strong> voltou para a sala.");
       renderPlayers();
       syncBroadcastNow();
@@ -3926,6 +4513,7 @@ function hostOnGuestClose(seat,conn){
   maybeBotTakeover(p);
 }
 function broadcastLobby(){
+  saveHostLobby();
   var players=NET.lobby.map(function(l,i){
     return {name:l.name,connected:l.connected,host:i===0};
   });
@@ -3948,6 +4536,7 @@ function hostStartOnlineGame(){
       G.players.forEach(function(p){
         if(p.isHuman && p.idx!==0){
           sendToGuest(p.idx,{type:"game-start",yourIdx:p.idx,code:NET.code,
+            caseId:G.caseId||null, name:p.name,
             hand:p.hand,publicCards:G.publicCards,chat:NET.chat});
         }
       });
@@ -4015,9 +4604,11 @@ function joinRoom(){
     return;
   }
   $("case-code").value=code;
+  hideResumeOffer();
   setOnlineBusy(true);
   setOnlineStatus("Entrando na sala "+code+"…");
   NET.role="guest"; NET.code=code; NET.started=false; NET.welcomed=false;
+  NET.myName=name;
   NET.chat=[]; NET.gameOverShown=false; NET.transport=null;
   NET.mqttClientId=null; NET.keyPromise=null; NET.topicBase=null;
   ensurePeerLib().then(function(){
@@ -4067,6 +4658,7 @@ function guestOnHostClose(){
     $("lobby-screen").classList.add("hidden");
     $("setup-screen").classList.remove("hidden");
     setOnlineStatus("A sala foi fechada ou a conexão caiu. Confira o código e tente entrar de novo.",true);
+    showResumeOffer();
     return;
   }
   if(G && !G.over){
@@ -4111,12 +4703,14 @@ function guestOnMessage(msg,source){
     setOnlineBusy(false);
     setOnlineStatus("");
     sndJoin();
+    saveGuestLobby();
     showLobby();
   } else if(msg.type==="lobby"){
     NET.welcomed=true;
     NET.myIdx=msg.yourIdx;
     NET.code=msg.code||NET.code;
     if(NET.joinTimer) clearTimeout(NET.joinTimer);
+    saveGuestLobby();
     showLobby();
     renderLobby(msg.players,msg.yourIdx);
   } else if(msg.type==="reject"){
@@ -4126,6 +4720,7 @@ function guestOnMessage(msg,source){
     $("lobby-screen").classList.add("hidden");
     $("setup-screen").classList.remove("hidden");
     setOnlineStatus(msg.reason||"Não consegui entrar nessa sala.",true);
+    showResumeOffer();
   } else if(msg.type==="game-start"){
     NET.welcomed=true;
     if(NET.joinTimer) clearTimeout(NET.joinTimer);
@@ -4182,6 +4777,12 @@ function guestOnMessage(msg,source){
       btn.addEventListener("click",function(){
         var cardId=btn.getAttribute("data-show");
         closeModal();
+        var meRef=G.players[NET.myIdx];
+        /* Registro só meu, do que eu mesmo mostrei. */
+        if(!meRef.shownTo[msg.suggesterIdx]) meRef.shownTo[msg.suggesterIdx]={};
+        meRef.shownTo[msg.suggesterIdx][cardId]=true;
+        savePrivateNotebook(meRef);
+        queueAutosave();
         if(NET.hostConn && NET.hostConn.open)
           NET.hostConn.send({type:"refute-choice",cardId:cardId});
         toast("Carta mostrada em segredo para "+msg.suggesterName+".");
@@ -4228,6 +4829,7 @@ function guestStartGame(msg){
   clearFx();
   NET.myIdx=msg.yourIdx;
   NET.code=msg.code||NET.code;
+  if(msg.name) NET.myName=msg.name;
   NET.started=true;
   NET.gameOverShown=false;
   NET.sndPrimed=false;
@@ -4238,7 +4840,8 @@ function guestStartGame(msg){
   var me=players[NET.myIdx];
   me.hand=msg.hand||[];
   G={
-    id:gameSeq, code:NET.code, mode:"online", rng:makeRng("convidado"),
+    id:gameSeq, code:NET.code, caseId:msg.caseId||null,
+    mode:"online", rng:makeRng("convidado"),
     solution:null, publicCards:msg.publicCards||[], players:players,
     current:0, round:1, phase:"roll", dice:null, reachable:{}, log:[],
     over:false, winner:null, viewIdx:NET.myIdx, suspectAt:{},
@@ -4248,6 +4851,15 @@ function guestStartGame(msg){
   SUSPECTS.forEach(function(s){ G.suspectAt[s.id]=null; });
   me.hand.forEach(function(id){ me.known[id]="na sua mão"; me.marks[id]="x"; });
   G.publicCards.forEach(function(id){ me.known[id]="pista pública"; me.marks[id]="x"; });
+  if(msg.reconnect){
+    /* Meu caderno volta do meu aparelho (memória ou salvamento local),
+       sem nunca ter sido enviado a ninguém. */
+    restorePrivateNotebook(me,NET.code,NET.myName,G.caseId);
+  } else {
+    delete privateNotebookCache[notebookCacheKey(NET.code,NET.myName)];
+  }
+  savePrivateNotebook(me);
+  hideResumeOffer();
   $("setup-screen").classList.add("hidden");
   $("lobby-screen").classList.add("hidden");
   $("game-screen").classList.remove("hidden");
@@ -4262,6 +4874,7 @@ function guestStartGame(msg){
                     "Você está na mesma partida que os outros detetives. Boa investigação!");
   setActions("");
   window.scrollTo({top:0});
+  queueAutosave();
 }
 function applySnapshot(s){
   if(!G || NET.role!=="guest") return;
@@ -4283,7 +4896,8 @@ function applySnapshot(s){
     p.lastSuggestRoom=sp.lastSuggestRoom; p.pulled=sp.pulled;
     p.turnsTaken=sp.turnsTaken;
   });
-  G.code=s.code; G.current=s.current; G.round=s.round; G.phase=s.phase;
+  G.code=s.code; if(s.caseId) G.caseId=s.caseId;
+  G.current=s.current; G.round=s.round; G.phase=s.phase;
   G.dice=s.dice; G.suggested=s.suggested; G.turnStartNode=s.turnStartNode;
   G.lastSuggestion=s.lastSuggestion; G.suspectAt=s.suspectAt||{};
   G.publicCards=s.publicCards||G.publicCards; G.log=s.log||[];
@@ -4337,6 +4951,7 @@ function applySnapshot(s){
     }
   }
   NET.sndPrimed=true;
+  queueAutosave();
   if(s.over && !NET.gameOverShown){
     NET.gameOverShown=true;
     G.solution=s.solution;
@@ -4529,6 +5144,12 @@ function init(){
   renderSuspects();
   renderReactionBar();
   setMode("online");
+  $("resume-btn").addEventListener("click",function(){
+    beep(523,0.1,"sine",0.05,0);
+    resumeSavedGame();
+  });
+  $("resume-discard-btn").addEventListener("click",discardSavedGame);
+  showResumeOffer();
   $("create-room-btn").addEventListener("click",function(){
     beep(440,0.08,"sine",0.04,0);
     createRoom();
@@ -4550,7 +5171,21 @@ function init(){
     beep(523,0.1,"sine",0.05,0);
     hostStartOnlineGame();
   });
-  $("leave-lobby-btn").addEventListener("click",backToSetup);
+  $("leave-lobby-btn").addEventListener("click",function(){
+    showModal('<h2>Sair da sala?</h2>'+
+      '<p>'+(NET.role==="host"
+        ? 'Como você criou a sala, ela fecha para todo mundo e o código deixa de valer.'
+        : 'Você sai da sala e perde seu lugar nela.')+'</p>'+
+      '<div class="modal-actions">'+
+      '<button type="button" class="ghost-btn" id="stay-lobby-btn">Continuar na sala</button>'+
+      '<button type="button" class="danger-btn" id="leave-lobby-ok-btn">Sair da sala</button></div>',
+      {close:true, closeLabel:"Fechar e continuar na sala"});
+    $("stay-lobby-btn").addEventListener("click",closeModal);
+    $("leave-lobby-ok-btn").addEventListener("click",function(){
+      clearSave();
+      backToSetup();
+    });
+  });
   document.querySelectorAll(".mode-btn").forEach(function(b){
     b.addEventListener("click",function(){ setMode(b.getAttribute("data-mode")); });
   });
@@ -4582,15 +5217,19 @@ function init(){
   $("rules-btn").addEventListener("click",openRules);
   $("new-case-btn").addEventListener("click",function(){
     if(!G||G.over){ backToSetup(); return; }
-    showModal('<h2>Abandonar este caso?</h2>'+
-      '<p>A investigação atual ('+esc(G.code)+') será encerrada sem solução.'+
-      (G.mode==="online" && NET.role==="host" ? ' Como você criou a sala, a partida termina para todo mundo.' : '')+'</p>'+
+    showModal('<h2>Sair da partida?</h2>'+
+      '<p>A investigação atual ('+esc(G.code)+') será encerrada sem solução e a partida salva neste aparelho será apagada.'+
+      (G.mode==="online" && NET.role==="host" ? ' Como você criou a sala, a partida termina para todo mundo.' : '')+
+      (G.mode==="online" && NET.role==="guest" ? ' Você perde seu lugar na sala.' : '')+'</p>'+
       '<div class="modal-actions">'+
       '<button type="button" class="ghost-btn" id="stay-btn">Continuar investigando</button>'+
       '<button type="button" class="danger-btn" id="leave-btn">Abandonar o caso</button></div>',
       {close:true, closeLabel:"Fechar e continuar investigando"});
     $("stay-btn").addEventListener("click",closeModal);
-    $("leave-btn").addEventListener("click",backToSetup);
+    $("leave-btn").addEventListener("click",function(){
+      clearSave();
+      backToSetup();
+    });
   });
   $("tab-notebook").addEventListener("click",function(){ showTab("notebook"); });
   $("tab-log").addEventListener("click",function(){ showTab("log"); });
