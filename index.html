@@ -445,6 +445,12 @@
   .audio-row{display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; align-items:center}
   .audio-row .ghost-btn{flex:1 1 150px}
   .audio-note{color:var(--muted); font-size:.84rem; margin:8px 0 0}
+  .ghost-btn.is-off{opacity:.55; text-decoration:line-through}
+  .audio-status{color:var(--muted); font-size:.84rem; font-weight:600; margin:6px 0 0; min-height:1.2em}
+  .spectate-bar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px}
+  .spectate-lbl{font-weight:700; font-size:.88rem; width:100%}
+  .spectate-bar .ghost-btn{flex:1 1 110px; min-height:44px}
+  .spectate-bar .ghost-btn.is-on{border-color:var(--amber); box-shadow:inset 0 0 0 1.5px var(--amber); font-weight:800}
 
   /* ---------- Animações, vibração e reações ---------- */
   .reactions{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 10px}
@@ -963,7 +969,7 @@
           Seis pessoas estavam na casa. Uma delas é a culpada, com uma arma, num dos nove cômodos —
           e as cartas que provam isso estão escondidas num envelope.
           Role o dado, atravesse a mansão, faça sugestões, elimine suspeitos no caderno
-          e seja o primeiro a fazer a <strong>acusação final</strong>. Se errar, está fora da investigação.
+          e seja o primeiro a fazer a <strong>acusação final</strong>. Se errar, você é eliminado — mas os outros continuam até descobrir a verdade.
         </p>
 
         <div class="resume-card hidden" id="resume-card" role="region" aria-label="Partida salva neste aparelho">
@@ -1032,6 +1038,7 @@
           <button type="button" class="ghost-btn" id="vibrate-btn-setup" aria-pressed="true">Vibração: ligada</button>
           <button type="button" class="ghost-btn" id="cam-btn-setup" aria-pressed="true">Câmera: ligada</button>
         </div>
+        <p class="audio-status" id="audio-status-setup" role="status"></p>
         <p class="audio-note">A trilha de suspense, a chuva e os trovões distantes começam no seu primeiro toque na tela. A vibração avisa a sua vez, a acusação final e o fim da partida, onde o aparelho suporta. Com a câmera ligada, ao andar o tabuleiro abre em tela cheia e acompanha o peão caminhando até o destino — dá para pular a cena ou desligar a câmera e andar do jeito normal.</p>
       </div>
     </div>
@@ -1113,6 +1120,8 @@
           </div>
           <p class="status-msg" id="status-msg"></p>
           <div class="action-row" id="action-row"></div>
+          <div class="spectate-bar hidden" id="spectate-bar" role="group" aria-label="Velocidade da partida enquanto você assiste"></div>
+          <p class="audio-status" id="audio-status" role="status"></p>
         </div>
 
         <div class="panel">
@@ -1278,6 +1287,27 @@ var REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: r
    efeitos das ações (botão "Efeitos") só começam depois da primeira
    interação do jogador, como os navegadores exigem. */
 var musicOn = true, sfxOn = true;
+/* Preferências de som salvas neste aparelho. Migração segura: só um
+   "false" explícito e válido desliga; qualquer valor antigo, ausente
+   ou corrompido volta para LIGADO — nunca fica tudo mudo sem o
+   jogador perceber. O estado real sempre aparece nos botões. */
+var AUDIO_PREF_KEY = "mansao-aurora-audio-v2";
+(function loadAudioPrefs(){
+  try{
+    var raw = window.localStorage && localStorage.getItem(AUDIO_PREF_KEY);
+    if(!raw) return;
+    var pref = JSON.parse(raw);
+    if(pref && pref.music===false) musicOn = false;
+    if(pref && pref.sfx===false) sfxOn = false;
+  }catch(e){ musicOn = true; sfxOn = true; }
+})();
+function saveAudioPrefs(){
+  try{
+    if(window.localStorage)
+      localStorage.setItem(AUDIO_PREF_KEY,
+        JSON.stringify({music:musicOn, sfx:sfxOn}));
+  }catch(e){}
+}
 var audioCtx = null, musicGain = null, sfxGain = null, noiseBuf = null;
 var ambNodes = null, musicTimer = null, thunderTimer = null, musicStep = 0;
 
@@ -1299,14 +1329,41 @@ function ensureAudio(){
         last = (last + 0.02*white) / 1.02; /* ruído rosado aproximado */
         data[i] = (white*0.35 + last*2.2) * 0.6;
       }
+      /* iPhone pode suspender/interromper o contexto (ligação, trocar
+         de app, tela bloqueada): ao voltar a "running", a trilha
+         retoma sozinha e os botões mostram o estado real. */
+      audioCtx.onstatechange = function(){
+        updateAudioButtons();
+        if(audioCtx && audioCtx.state==="running" && musicOn) startAmbience();
+      };
     }
-    if(audioCtx.state==="suspended") audioCtx.resume();
+    if(audioCtx.state!=="running" && audioCtx.resume){
+      var pr = audioCtx.resume();
+      if(pr && pr.catch) pr.catch(function(){});
+    }
     return true;
   }catch(e){ return false; }
 }
+/* Destrava o áudio dentro do gesto do jogador (regra do iPhone):
+   retoma o contexto, toca um buffer silencioso (o truque clássico do
+   Safari), destrava o elemento das vozes e liga a trilha. Chamado em
+   TODO toque/clique/tecla — qualquer botão do jogo reativa o som se
+   o navegador tiver bloqueado. */
+function unlockAudio(){
+  if(!ensureAudio()){ updateAudioButtons(); return; }
+  try{
+    var src = audioCtx.createBufferSource();
+    src.buffer = audioCtx.createBuffer(1,1,audioCtx.sampleRate);
+    src.connect(audioCtx.destination);
+    src.start(0);
+  }catch(e){}
+  if(typeof unlockVoiceAudio==="function") unlockVoiceAudio();
+  if(musicOn) startAmbience();
+  updateAudioButtons();
+}
 /* Nota com decaimento (piano/cordas sintetizados) */
 function tone(freq,dur,type,vol,when,dest,glideTo){
-  if(!ensureAudio() || audioCtx.state!=="running") return;
+  if(!ensureAudio()) return; /* agenda mesmo suspenso: soa ao destravar */
   try{
     var t = audioCtx.currentTime + (when||0);
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -1325,7 +1382,7 @@ function beep(freq,dur,type,vol,when){
 }
 /* Rajada de ruído filtrado: dado, passos, carta, trovão… */
 function noiseHit(dur,filterType,freqFrom,freqTo,vol,when,dest,q){
-  if(!ensureAudio() || audioCtx.state!=="running") return;
+  if(!ensureAudio()) return; /* agenda mesmo suspenso: soa ao destravar */
   try{
     var t = audioCtx.currentTime + (when||0);
     var src = audioCtx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
@@ -1356,6 +1413,7 @@ var CHORDS = [ /* Am – F – Dm – E : o clima da mansão */
 ];
 function musicTick(){
   if(!musicOn || !audioCtx) return;
+  if(audioCtx.state!=="running"){ ensureAudio(); return; }
   var chord = CHORDS[Math.floor(musicStep/4) % CHORDS.length];
   var pos = musicStep % 4;
   /* baixo grave e espaçado no início de cada acorde */
@@ -1376,6 +1434,7 @@ function musicTick(){
 }
 function thunder(){
   if(!musicOn || !audioCtx) return;
+  if(audioCtx.state!=="running"){ ensureAudio(); return; }
   flashLightning();
   noiseHit(2.8,"lowpass",420,70,0.11,0.3,musicGain,0.4);
   noiseHit(1.6,"lowpass",260,55,0.08,0.65,musicGain,0.4);
@@ -1389,10 +1448,8 @@ function scheduleThunder(){
 }
 function startAmbience(){
   if(!musicOn || ambNodes || !ensureAudio()) return;
-  if(audioCtx.state!=="running"){
-    audioCtx.resume().then(function(){ startAmbience(); }).catch(function(){});
-    return;
-  }
+  /* Sem exigir state==="running": a chuva e os timers nascem já e
+     começam a soar assim que o contexto destravar. */
   try{
     /* chuva contínua, bem baixinha, com ondulação lenta */
     var src = audioCtx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
@@ -1425,28 +1482,51 @@ function updateAudioButtons(){
     el.textContent = cfg[2]+": "+(cfg[1] ? (cfg[2]==="Música"?"ligada":"ligados")
                                          : (cfg[2]==="Música"?"desligada":"desligados"));
     el.setAttribute("aria-pressed", cfg[1]?"true":"false");
+    el.classList.toggle("is-off", !cfg[1]);
+  });
+  /* Estado claro: ligado mas bloqueado pelo navegador não é silêncio
+     misterioso — a tela avisa e qualquer toque destrava. */
+  var anyOn = musicOn || sfxOn;
+  var blocked = anyOn && (!audioCtx || audioCtx.state!=="running");
+  var msg = !anyOn ? "Música e efeitos desligados — ligue nos botões de som."
+    : blocked ? "Som ligado: toque em qualquer botão do jogo para ativar o áudio."
+    : "Som ativo.";
+  ["audio-status","audio-status-setup"].forEach(function(id){
+    var el = $(id); if(el) el.textContent = msg;
   });
 }
 function toggleMusic(){
   musicOn = !musicOn;
+  saveAudioPrefs();
   updateAudioButtons();
-  if(musicOn){ ensureAudio(); startAmbience(); }
+  if(musicOn){ unlockAudio(); tone(220,0.5,"triangle",0.04,0,musicGain); }
   else stopAmbience();
 }
 function toggleSfx(){
   sfxOn = !sfxOn;
+  saveAudioPrefs();
   updateAudioButtons();
-  if(sfxOn){ ensureAudio(); sndCard(); }
+  if(sfxOn){ unlockAudio(); sndCard(); }
   else stopNarration();
 }
-/* Primeira interação libera o áudio (regra dos navegadores) */
-function firstInteractionAudio(){
-  ensureAudio();
-  unlockVoiceAudio();
-  if(musicOn) startAmbience();
-}
+/* Qualquer interação libera/reativa o áudio (regra dos navegadores,
+   e recuperação depois de interrupção no iPhone). */
+function firstInteractionAudio(){ unlockAudio(); }
 document.addEventListener("pointerdown", firstInteractionAudio);
+document.addEventListener("touchend", firstInteractionAudio);
+document.addEventListener("click", firstInteractionAudio);
 document.addEventListener("keydown", firstInteractionAudio);
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible" && (musicOn || sfxOn)){
+    ensureAudio();
+    if(musicOn) startAmbience();
+    updateAudioButtons();
+  }
+});
+window.addEventListener("pageshow",function(){
+  if(musicOn || sfxOn){ ensureAudio(); if(musicOn) startAmbience(); }
+  updateAudioButtons();
+});
 
 /* ----- Efeitos de cada ação ----- */
 function sndDice(){ /* dado sacudindo e batendo na mesa */
@@ -1666,6 +1746,7 @@ function toggleCam(){
    voltam exatamente como estavam quando a cena fecha. */
 function camShouldPlay(){
   if(!camOn || REDUCED || !G || G.over) return false;
+  if(isSpectating() && spectateSpeed>1) return false; /* assistindo rápido */
   if(modalOpen()) return false;
   if(typeof revealState!=="undefined" && revealState) return false;
   if(document.visibilityState==="hidden") return false;
@@ -1703,7 +1784,8 @@ function animateWalk(p,from,to,done){
      do anfitrião terminar). */
   if(isHostOnline()) syncBroadcastNow();
   if(camShouldPlay()){ startWalkCam(p,path,w,done); return; }
-  var stepMs = path.length>5 ? 150 : 190;
+  var stepMs = Math.max(16, Math.round((path.length>5 ? 150 : 190) /
+    (isSpectating() ? spectateSpeed : 1)));
   function advance(){
     if(!G || walkVisual[p.idx]!==w) return;
     w.step++;
@@ -2256,6 +2338,56 @@ var revealQueue = [];     /* próximas cenas/callbacks, em ordem */
    aparelho. stopNarration() interrompe na hora (pular cena, fechar,
    voltar ao início, desligar os efeitos). */
 var voiceAudio = null, voiceToken = 0, voiceWaiters = [], voiceUnlocked = false;
+var voiceSource = null;          /* fonte WebAudio da fala atual */
+var voiceBufferCache = {};       /* clip -> promessa de AudioBuffer|null */
+/* Na exportação em arquivo único os clips .m4a podem vir embutidos
+   como data:application/octet-stream — o Safari do iPhone recusa
+   tocar isso. Corrige o MIME para audio/mp4 antes de usar. */
+function fixVoiceSrc(path){
+  if(!path || typeof path!=="string") return path;
+  if(path.indexOf("data:")===0 && !/^data:audio\//i.test(path))
+    return path.replace(/^data:[^;,]*/,"data:audio/mp4");
+  return path;
+}
+/* Decodifica o clip via WebAudio (caminho principal: funciona com o
+   contexto já destravado pelo toque, sem depender do elemento
+   <audio> nem do MIME do data URI). Cacheia por clip. */
+function decodeVoiceClip(path){
+  if(voiceBufferCache[path]) return voiceBufferCache[path];
+  var promise = (function(){
+    if(!ensureAudio()) return Promise.resolve(null);
+    var bytesPromise;
+    if(path.indexOf("data:")===0){
+      bytesPromise = new Promise(function(resolve){
+        try{
+          var comma = path.indexOf(",");
+          var b64 = path.slice(comma+1);
+          var bin = atob(b64);
+          var bytes = new Uint8Array(bin.length);
+          for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+          resolve(bytes.buffer);
+        }catch(e){ resolve(null); }
+      });
+    } else if(window.fetch){
+      bytesPromise = fetch(path).then(function(r){
+        return r.ok ? r.arrayBuffer() : null;
+      }).catch(function(){ return null; });
+    } else bytesPromise = Promise.resolve(null);
+    return bytesPromise.then(function(buf){
+      if(!buf) return null;
+      return new Promise(function(resolve){
+        try{
+          var pr = audioCtx.decodeAudioData(buf,
+            function(decoded){ resolve(decoded); },
+            function(){ resolve(null); });
+          if(pr && pr.then) pr.then(resolve,function(){ resolve(null); });
+        }catch(e){ resolve(null); }
+      });
+    });
+  })();
+  voiceBufferCache[path] = promise;
+  return promise;
+}
 var cachedVoices = [];
 function refreshVoices(){
   try{ if(window.speechSynthesis) cachedVoices = speechSynthesis.getVoices() || []; }
@@ -2264,8 +2396,12 @@ function refreshVoices(){
 }
 function stopNarration(){
   voiceToken++;
+  if(voiceSource){
+    try{ voiceSource.onended = null; voiceSource.stop(); }catch(e){}
+    voiceSource = null;
+  }
   if(voiceAudio){
-    try{ voiceAudio.pause(); voiceAudio.currentTime = 0; }catch(e){}
+    try{ voiceAudio.pause(); voiceAudio.currentTime = 0; voiceAudio.muted = false; }catch(e){}
   }
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
   var waiters = voiceWaiters; voiceWaiters = [];
@@ -2275,21 +2411,29 @@ function cancelNarration(){ stopNarration(); }
 /* Destrava o elemento de áudio no primeiro toque (regra do iPhone),
    para a cena poder falar depois, mesmo vindo da sala online. */
 function unlockVoiceAudio(){
-  if(voiceUnlocked) return;
-  voiceUnlocked = true;
+  if(voiceUnlocked || voiceWaiters.length) return; /* não atropela fala */
   try{
     if(!voiceAudio){ voiceAudio = new Audio(); voiceAudio.preload = "auto"; }
     voiceAudio.muted = true;
-    voiceAudio.src = VOICE_CLIPS.noite;
+    voiceAudio.volume = 1;
+    voiceAudio.src = fixVoiceSrc(VOICE_CLIPS.noite);
     var tokenAtUnlock = voiceToken;
     var pr = voiceAudio.play();
-    function reset(){
+    function reset(ok){
       if(voiceToken!==tokenAtUnlock) return; /* uma fala de verdade começou */
       try{ voiceAudio.pause(); voiceAudio.currentTime = 0; }catch(e){}
       voiceAudio.muted = false;
+      /* Só marca destravado se tocou mesmo: se o iPhone recusou,
+         o próximo toque tenta de novo em vez de ficar mudo. */
+      voiceUnlocked = !!ok;
     }
-    if(pr && pr.then) pr.then(reset,reset); else reset();
-  }catch(e){ if(voiceAudio) voiceAudio.muted = false; }
+    if(pr && pr.then) pr.then(function(){ reset(true); },
+                               function(){ reset(false); });
+    else reset(true);
+  }catch(e){
+    voiceUnlocked = false;
+    if(voiceAudio) voiceAudio.muted = false;
+  }
 }
 /* Escolhe a melhor voz pt-BR do aparelho para o perfil pedido:
    prefere vozes aprimoradas/premium/naturais e nomes conhecidos de
@@ -2337,10 +2481,14 @@ function speakFallback(text,profile,token,done){
     speechSynthesis.speak(u);
   }catch(e){ done(); }
 }
-/* Toca um clip (ou a voz do aparelho) e resolve quando a fala acaba. */
+/* Toca um clip e resolve quando a fala acaba. Ordem de tentativa,
+   sem silêncio total: 1) clip decodificado via WebAudio; 2) clip no
+   elemento <audio> com MIME corrigido; 3) melhor voz pt-BR do
+   aparelho. Se nada tocar, a legenda conta a cena. */
 function playVoice(clipPath,fallbackText,profile){
   if(!sfxOn) return Promise.resolve();
   stopNarration(); /* nunca duas falas ao mesmo tempo */
+  ensureAudio();   /* tenta retomar o contexto para a fala soar */
   var token = voiceToken;
   return new Promise(function(resolve){
     var settled = false;
@@ -2358,17 +2506,50 @@ function playVoice(clipPath,fallbackText,profile){
       speakFallback(fallbackText,profile,token,done);
     }
     if(!clipPath){ fallback(); return; }
-    try{
-      if(!voiceAudio){ voiceAudio = new Audio(); voiceAudio.preload = "auto"; }
-      voiceAudio.muted = false;
-      voiceAudio.onended = function(){ if(token===voiceToken) done(); };
-      voiceAudio.onerror = function(){ if(token===voiceToken) fallback(); };
-      voiceAudio.src = clipPath;
-      var pr = voiceAudio.play();
-      if(pr && pr.catch) pr.catch(function(){ if(token===voiceToken) fallback(); });
-      /* Trava de segurança: se o clip não terminar, a cena anda. */
-      setTimeout(function(){ if(token===voiceToken) done(); }, 17000);
-    }catch(e){ fallback(); }
+    function playViaElement(){
+      if(settled || token!==voiceToken){ done(); return; }
+      try{
+        if(!voiceAudio){ voiceAudio = new Audio(); voiceAudio.preload = "auto"; }
+        voiceAudio.muted = false;
+        voiceAudio.volume = 1;
+        var started = false;
+        voiceAudio.onplaying = function(){ started = true; };
+        voiceAudio.onended = function(){ if(token===voiceToken) done(); };
+        voiceAudio.onerror = function(){ if(token===voiceToken) fallback(); };
+        voiceAudio.src = fixVoiceSrc(clipPath);
+        var pr = voiceAudio.play();
+        if(pr && pr.then) pr.then(function(){ started = true; },
+          function(){ if(token===voiceToken) fallback(); });
+        /* Se o elemento não começar a tocar (ex.: MIME recusado no
+           iPhone sem disparar erro), cai para a voz do aparelho. */
+        setTimeout(function(){
+          if(token===voiceToken && !started && !settled){
+            try{ voiceAudio.pause(); }catch(e){}
+            fallback();
+          }
+        },1600);
+        setTimeout(function(){ if(token===voiceToken) done(); }, 17000);
+      }catch(e){ fallback(); }
+    }
+    decodeVoiceClip(clipPath).then(function(buffer){
+      if(settled || token!==voiceToken){ done(); return; }
+      if(!buffer || !audioCtx){ playViaElement(); return; }
+      try{
+        var src = audioCtx.createBufferSource();
+        src.buffer = buffer;
+        var g = audioCtx.createGain(); g.gain.value = 1;
+        src.connect(g); g.connect(sfxGain);
+        voiceSource = src;
+        src.onended = function(){
+          if(voiceSource===src) voiceSource = null;
+          if(token===voiceToken) done();
+        };
+        src.start(0);
+        /* Trava de segurança: se não terminar, a cena anda. */
+        setTimeout(function(){ if(token===voiceToken) done(); },
+          Math.min(17000, buffer.duration*1000 + 4000));
+      }catch(e){ playViaElement(); }
+    }).catch(function(){ playViaElement(); });
   });
 }
 function sndSceneThunder(){
@@ -2604,6 +2785,9 @@ function playRevealScene(solution,done){
 }
 /* Negação do acusado numa acusação errada, antes da eliminação. */
 function playDenialScene(suspectId,weaponId,roomId,accuserName,done){
+  /* Pulando até a revelação no solo: a negação não segura a partida
+     (a eliminação e o registro acontecem do mesmo jeito). */
+  if(isSpectating() && spectateSpeed>=60){ if(done) done(); return; }
   queueScene({kind:"denial", suspect:suspectId, weapon:weaponId,
     room:roomId, accuserName:accuserName, done:done});
 }
@@ -2757,23 +2941,35 @@ function markKnown(player,cardId,why){
   queueAutosave();
 }
 /* Dedução automática SÓ para a IA (oculta): se alguém refutou com 3
-   cartas e duas já são conhecidas em outro lugar, a terceira está na
-   mão de quem refutou. Para humanos, nunca: assistir à sugestão de
-   outro jogador não risca nada no caderno de quem assistiu — cada um
-   deduz sozinho e anota à mão. */
+   cartas e duas delas comprovadamente NÃO estão na mão de quem
+   refutou (estão na mão do observador, são pistas públicas ou foram
+   mostradas por outra pessoa), a terceira está na mão do refutador.
+   Carta mostrada pelo próprio refutador ou conhecida só por dedução
+   anterior NÃO serve de prova — contar essas marcava até a carta do
+   envelope como "conhecida" e a IA nunca mais acusava. Para humanos,
+   nunca: assistir à sugestão de outro jogador não risca nada no
+   caderno de quem assistiu — cada um deduz sozinho e anota à mão. */
 function deduce(player){
   if(player.isHuman) return;
   var changed=true, guard=0;
   while(changed && guard++<10){
     changed=false;
     player.constraints.forEach(function(c){
-      var unknown=c.cards.filter(function(id){ return !player.known[id]; });
-      if(unknown.length===1 && c.cards.some(function(id){ return player.known[id]; })){
-        if(!player.known[unknown[0]]){
-          player.known[unknown[0]]="dedução";
-          player.marks[unknown[0]]="x";
-          changed=true;
-        }
+      var refuter = (typeof G!=="undefined" && G) ? G.players[c.player] : null;
+      var refuterName = refuter ? refuter.name : null;
+      function excludedFromRefuter(id){
+        var why = player.known[id];
+        if(!why) return false;
+        if(why==="na sua mão" || why==="pista pública") return true;
+        if(why.indexOf("mostrada por ")===0)
+          return why.slice("mostrada por ".length)!==refuterName;
+        return false; /* "dedução" não prova onde a carta está */
+      }
+      var rest = c.cards.filter(function(id){ return !excludedFromRefuter(id); });
+      if(rest.length===1 && !player.known[rest[0]]){
+        player.known[rest[0]]="dedução";
+        player.marks[rest[0]]="x";
+        changed=true;
       }
     });
   }
@@ -3045,6 +3241,7 @@ function reopenHostTransports(code){
 }
 function restoreFullGame(save){
   var g=save.game;
+  spectateSpeed = 1;
   gameSeq++;
   clearFx();
   closeModal();
@@ -3209,6 +3406,7 @@ function resumeSuggestion(){
 
 function startGame(code, mode, humanCount, firstName, opts){
   opts = opts || {};
+  spectateSpeed = 1;
   gameSeq++;
   clearFx();
   /* No online o anfitrião usa uma semente secreta: quem conhece o código da
@@ -3299,6 +3497,7 @@ function addLog(html,major){
 /* ================= Renderização ================= */
 function renderAll(){
   renderMeta(); renderPlayers(); renderBoard(); renderHand(); renderNotebook(); renderLog();
+  renderSpectateBar();
 }
 function renderPlayers(){
   var row=$("players-row"); row.innerHTML="";
@@ -3519,8 +3718,51 @@ function modalOpen(){ return !!$("overlay"); }
 /* ================= Fluxo de turnos ================= */
 function alivePlayers(){ return G.players.filter(function(p){ return !p.eliminated; }); }
 
+/* Quem erra a acusação é eliminado, mas a partida CONTINUA: os outros
+   seguem investigando até alguém acertar — ou até todos caírem, e aí
+   o envelope é revelado. O eliminado não anda, não sugere e não acusa
+   de novo, mas continua refutando com suas cartas, assistindo, usando
+   caderno, conversa e reações. No solo, o humano eliminado assiste os
+   detetives IA com controle de velocidade (normal/rápido/pular). */
+var spectateSpeed = 1; /* 1 normal · 4 rápido · 60 pular até a revelação */
+function isSpectating(){
+  return !!(G && !G.over && G.mode==="solo" && G.players[0] &&
+            G.players[0].eliminated);
+}
+function botDelay(ms){
+  var f = isSpectating() ? spectateSpeed : 1;
+  return delay(Math.max(12, Math.round(ms/f)));
+}
+function setSpectateSpeed(v){
+  spectateSpeed = v;
+  if(v>1) finishWalkCam();
+  renderSpectateBar();
+}
+function renderSpectateBar(){
+  var bar = $("spectate-bar"); if(!bar) return;
+  if(!isSpectating()){
+    bar.classList.add("hidden"); bar.innerHTML = ""; return;
+  }
+  bar.classList.remove("hidden");
+  bar.innerHTML =
+    '<span class="spectate-lbl">Você está fora da disputa, mas os '+
+    'detetives continuam — e você ainda refuta quando sugerirem. '+
+    'Velocidade:</span>' +
+    [[1,"Normal"],[4,"Rápido"],[60,"Pular até a revelação"]].map(function(cfg){
+      return '<button type="button" class="ghost-btn'+
+        (spectateSpeed===cfg[0]?" is-on":"")+'" data-spectate="'+cfg[0]+
+        '" aria-pressed="'+(spectateSpeed===cfg[0])+'">'+cfg[1]+'</button>';
+    }).join("");
+  bar.querySelectorAll("[data-spectate]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      setSpectateSpeed(Number(btn.getAttribute("data-spectate")));
+    });
+  });
+}
+
 function beginTurn(first){
   if(G.over) return;
+  if(alivePlayers().length===0){ gameOver(null,"all-out"); return; }
   var p=G.players[G.current];
   if(p.eliminated){ advanceTurn(); return; }
   p.turnsTaken++;
@@ -3568,7 +3810,10 @@ function beginTurn(first){
     renderHand(); renderNotebook();
     setStatus(p.name+" está investigando",
       (p.isHuman ? "IA assumiu (jogador offline)" : "Detetive IA")+" · Rodada "+G.round,
-      "Observe os movimentos de <strong>"+esc(p.name)+"</strong>. Se ele fizer uma sugestão e você tiver uma das cartas, terá de mostrá-la.");
+      "Observe os movimentos de <strong>"+esc(p.name)+"</strong>. Se ele fizer uma sugestão e você tiver uma das cartas, terá de mostrá-la."+
+      (isSpectating()
+        ? " Você já está fora da disputa: use o caderno, reaja e, se quiser, acelere ou pule até a revelação nos botões abaixo."
+        : ""));
     setActions("");
     botTurn(p, G.id);
   }
@@ -3581,7 +3826,10 @@ function humanRollPhase(p){
   var extra = "";
   if(room && p.lastSuggestRoom===room.id) extra=" Você já sugeriu daqui no turno passado, então precisa ir a outro cômodo para sugerir de novo.";
   setStatus("Sua vez, "+p.name,"Rodada "+G.round+" · seu turno nº "+p.turnsTaken,
-    where+extra+" Role o dado para caminhar pela mansão — ou faça já a acusação final, se tiver certeza.");
+    where+extra+" Role o dado para caminhar pela mansão — ou faça já a acusação final, se tiver certeza."+
+    (alivePlayers().length===1
+      ? " <strong>Você é o último detetive na disputa</strong>: todos os outros erraram e caíram. A partida só termina quando você acusar — junte as pistas e acuse."
+      : ""));
   setActions(
     (G.dice?diceHTML(G.dice):"")+
     '<button type="button" class="primary-btn" id="roll-btn">Rolar o dado</button>'+
@@ -3603,24 +3851,25 @@ function animateDice(finalValue,done){
     existing=$("dice-face");
   }
   sndDice();
-  if(REDUCED){ existing.outerHTML=diceHTML(finalValue); done(); return; }
+  var specF = isSpectating() ? spectateSpeed : 1;
+  if(REDUCED || specF>=60){ existing.outerHTML=diceHTML(finalValue); done(); return; }
   existing.outerHTML=diceHTML(1+Math.floor(Math.random()*6),"rolling");
-  var ticks=0;
+  var ticks=0, maxTicks = specF>1 ? 5 : 11;
   var int=setInterval(function(){
     ticks++;
     var face=$("dice-face");
-    if(ticks>=11){
+    if(ticks>=maxTicks){
       clearInterval(int);
       if(face) face.outerHTML=diceHTML(finalValue,"settled");
       done();
       return;
     }
     if(face) face.outerHTML=diceHTML(1+Math.floor(Math.random()*6),"rolling");
-  },68);
+  },Math.max(16,Math.round(68/specF)));
 }
 
 function rollForHuman(p){
-  if(G.phase!=="roll" || G.current!==p.idx) return;
+  if(p.eliminated || G.phase!=="roll" || G.current!==p.idx) return;
   G.phase="rolling"; G.dice=null;
   setActions(diceHTML(0,"rolling")+'<span style="color:var(--muted);font-weight:600">Rolando…</span>');
   if(isHostOnline()) syncBroadcastNow();
@@ -3654,7 +3903,7 @@ function rollForHuman(p){
 function onCellClick(nodeId){
   if(!G || G.over || modalOpen()) return;
   var p=G.players[G.current];
-  if(!p.isHuman || G.phase!=="move") return;
+  if(!p.isHuman || p.eliminated || G.phase!=="move") return;
   if(G.reachable[nodeId]===undefined) return;
   if(isGuestOnline()){
     if(G.current!==NET.myIdx) return;
@@ -3737,7 +3986,9 @@ function endTurn(p){
 function advanceTurn(){
   if(G.over) return;
   var alive=alivePlayers();
-  if(alive.length===1){ gameOver(alive[0],"last"); return; }
+  /* Restar um só NÃO encerra: ele continua até acusar (e acertar ou
+     cair). A partida só acaba com acerto ou com todos eliminados. */
+  if(alive.length===0){ gameOver(null,"all-out"); return; }
   var next=G.current;
   do{ next=(next+1)%4; if(next===0) G.round++; }while(G.players[next].eliminated);
   G.current=next;
@@ -3768,6 +4019,7 @@ function wirePicks(modal,state,key){
   });
 }
 function openSuggestion(p){
+  if(p.eliminated) return;
   var room=roomOfNode(p.pos);
   var state={
     suspect: candidates(p,"suspect")[0] || SUSPECTS[0].id,
@@ -3942,6 +4194,8 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
     esc(CARDS[weaponId].name)+"</strong>, em <strong>"+esc(CARDS[roomId].name)+"</strong>.", true);
   renderBoard();
 
+  /* Ordem de refutação inclui eliminados: quem caiu continua
+     mostrando cartas, como no jogo clássico. */
   var order=[];
   for(var i=1;i<4;i++) order.push(G.players[(suggester.idx+i)%4]);
   var refuter=null, passers=[];
@@ -4010,6 +4264,7 @@ function doSuggestion(suggester,suspectId,weaponId,roomId,done){
 
 /* ================= Acusação final ================= */
 function openAccusation(p){
+  if(p.eliminated) return;
   var state={
     suspect: candidates(p,"suspect")[0] || SUSPECTS[0].id,
     weapon:  candidates(p,"weapon")[0]  || WEAPONS[0].id,
@@ -4018,7 +4273,8 @@ function openAccusation(p){
   var modal=showModal(
     '<h2>Acusação final</h2>'+
     '<p>Esta é a hora da verdade, <strong>'+esc(p.name)+'</strong>. Se acertar os três, você vence o caso. '+
-    '<strong>Se errar qualquer um, está fora da investigação</strong> (mas continua mostrando cartas quando sugerirem).</p>'+
+    '<strong>Se errar qualquer um, você é eliminado</strong> — mas os outros detetives continuam investigando '+
+    'até alguém acertar (ou todos caírem). Você segue mostrando cartas quando sugerirem.</p>'+
     '<div class="pick-label">O culpado</div><div class="pick-grid">'+pickButtons("suspect",state.suspect)+'</div>'+
     '<div class="pick-label">A arma</div><div class="pick-grid">'+pickButtons("weapon",state.weapon)+'</div>'+
     '<div class="pick-label">O cômodo</div><div class="pick-grid">'+pickButtons("room",state.room)+'</div>'+
@@ -4061,25 +4317,33 @@ function resolveAccusation(p,suspectId,weaponId,roomId){
   });
 }
 function eliminateAfterWrongAccusation(p){
-  if(!G) return;
+  if(!G || G.over) return;
   p.eliminated=true;
-  addLog("A acusação de <strong>"+esc(p.name)+"</strong> estava <strong>errada</strong>. Fora da investigação!", true);
-  renderPlayers(); renderBoard();
-  var humansAlive=G.players.filter(function(x){ return x.isHuman && !x.eliminated; });
-  if(humansAlive.length===0){
-    gameOver(null,"humans-out");
-    return;
-  }
-  if(alivePlayers().length===1){
-    gameOver(alivePlayers()[0],"last");
+  var alive = alivePlayers();
+  addLog("A acusação de <strong>"+esc(p.name)+"</strong> estava <strong>errada</strong>. "+
+    "<strong>"+esc(p.name)+"</strong> está fora da disputa, mas continua mostrando cartas — "+
+    (alive.length
+      ? "os outros detetives seguem investigando para descobrir a verdade!"
+      : "e era o último detetive na disputa."), true);
+  renderPlayers(); renderBoard(); renderSpectateBar();
+  if(isHostOnline()) syncBroadcastNow(); /* eliminação chega a todos já */
+  /* Só termina aqui se TODOS foram eliminados: aí o envelope abre.
+     Se resta alguém (mesmo um só, mesmo só IA), a partida continua. */
+  if(alive.length===0){
+    gameOver(null,"all-out");
     return;
   }
   if(!p.isHuman) aiReact(p,"Não fui eu!");
   if(isLocalHuman(p)){
     setTimeout(function(){ sndLose(); buzz("lose"); },620);
+    var soloSpectate = G.mode==="solo";
     showModal('<h2>Acusação errada</h2>'+
-      '<p>O envelope não continha essa combinação, <strong>'+esc(p.name)+'</strong>. Você está fora da disputa — '+
-      'mas continua no jogo mostrando cartas quando os outros fizerem sugestões.</p>'+
+      '<p>O envelope não continha essa combinação, <strong>'+esc(p.name)+'</strong>. Você foi eliminado — '+
+      'não anda, não sugere e não acusa de novo. Mas <strong>os outros continuam jogando</strong> para descobrir a verdade, '+
+      'e você continua no jogo: mostra cartas quando fizerem sugestões, usa seu caderno e reage.'+
+      (soloSpectate
+        ? ' Assista aos detetives IA e, se quiser, acelere ou pule direto até a revelação nos botões de velocidade.'
+        : '')+'</p>'+
       '<div class="modal-actions"><button type="button" class="primary-btn" id="wrong-ok">Continuar assistindo</button></div>');
     $("wrong-ok").addEventListener("click",function(){ closeModal(); endTurn(p); });
   } else {
@@ -4112,7 +4376,8 @@ function gameOver(winner,how){
     body="O detetive IA chegou à verdade em <strong>"+winner.turnsTaken+" turnos</strong>. O envelope guardava o seguinte:";
   } else {
     title="O caso escapou…";
-    body="Nenhum investigador humano restou na disputa. O envelope guardava o seguinte:";
+    body="Todos os detetives erraram suas acusações e foram eliminados, um a um. "+
+      "Ninguém acertou — então o envelope é aberto e guardava o seguinte:";
   }
   if(how==="last" && winner) body+=" Todos os outros detetives erraram suas acusações e saíram da disputa.";
   if(!isGuestOnline())
@@ -4192,7 +4457,7 @@ function hostRematch(){
   hostStartOnlineGame();
 }
 function backToSetup(){
-  gameSeq++; G=null;
+  gameSeq++; G=null; spectateSpeed = 1; renderSpectateBar();
   stopNarration();
   clearFx();
   if(timerInt) clearInterval(timerInt);
@@ -4240,13 +4505,34 @@ function botChooseMove(p,reachable){
 }
 function botAccusationChoice(p){
   var cs=candidates(p,"suspect"), cw=candidates(p,"weapon"), cr=candidates(p,"room");
+  /* Rede de segurança anti-loop: se algum candidato sumiu (não deve
+     acontecer com a dedução correta), chuta entre as cartas que não
+     estão na própria mão nem são pistas públicas — a partida sempre
+     termina, nem que seja com todos eliminados e o envelope aberto. */
+  function fallbackPool(cat){
+    return ALL_CARD_IDS.filter(function(id){
+      return CARDS[id].cat===cat && p.hand.indexOf(id)<0 &&
+        G.publicCards.indexOf(id)<0;
+    });
+  }
+  if(!cs.length) cs=fallbackPool("suspect");
+  if(!cw.length) cw=fallbackPool("weapon");
+  if(!cr.length) cr=fallbackPool("room");
   if(!cs.length||!cw.length||!cr.length) return null;
   var combos=cs.length*cw.length*cr.length;
   if(cs.length===1&&cw.length===1&&cr.length===1)
     return {suspect:cs[0],weapon:cw[0],room:cr[0],sure:true};
+  if(alivePlayers().length===1&&combos<=2)
+    return {suspect:cs[0],weapon:cw[0],room:cr[0],sure:false};
   if(G.round>=13&&combos<=2)
     return {suspect:cs[0],weapon:cw[0],room:cr[0],sure:false};
   if(G.round>=19&&combos<=8)
+    return {suspect:pick(cs,G.rng),weapon:pick(cw,G.rng),room:pick(cr,G.rng),sure:false};
+  /* Partida longa demais (ex.: humano eliminado assistindo): a IA
+     arrisca com o melhor palpite em vez de girar para sempre. */
+  if(G.round>=26&&combos<=20)
+    return {suspect:pick(cs,G.rng),weapon:pick(cw,G.rng),room:pick(cr,G.rng),sure:false};
+  if(G.round>=34)
     return {suspect:pick(cs,G.rng),weapon:pick(cw,G.rng),room:pick(cr,G.rng),sure:false};
   return null;
 }
@@ -4255,13 +4541,13 @@ async function botAccuse(p,choice,seq){
     "<strong>"+esc(p.name)+"</strong> reuniu as pistas e aponta o dedo: <strong>"+esc(CARDS[choice.suspect].name)+
     "</strong>, com <strong>"+esc(CARDS[choice.weapon].name)+"</strong>, em <strong>"+esc(CARDS[choice.room].name)+"</strong>.");
   setActions("");
-  await delay(REDUCED?200:1500);
+  await botDelay(REDUCED?200:1500);
   if(seq!==gameSeq||!G||G.over) return;
   resolveAccusation(p,choice.suspect,choice.weapon,choice.room);
 }
 async function botTurn(p,seq){
   function alive(){ return seq===gameSeq && G && !G.over && G.players[G.current]===p; }
-  await delay(REDUCED?150:950);
+  await botDelay(REDUCED?150:950);
   if(!alive()) return;
 
   var choice=botAccusationChoice(p);
@@ -4279,7 +4565,7 @@ async function botTurn(p,seq){
   var reachable=Object.keys(dist).filter(function(id){ return dist[id]<=value; })
     .map(function(id){ return Number(id); });
   var dest=botChooseMove(p,reachable);
-  await delay(REDUCED?100:550);
+  await botDelay(REDUCED?100:550);
   if(!alive()) return;
   movePawn(p,dest);
   G.phase="decide";
@@ -4289,7 +4575,7 @@ async function botTurn(p,seq){
   setStatus(p.name+" está investigando","Detetive IA · Rodada "+G.round,
     room?("<strong>"+esc(p.name)+"</strong> está em <strong>"+esc(room.name)+"</strong> e prepara uma sugestão…")
         :("<strong>"+esc(p.name)+"</strong> não alcançou nenhum cômodo desta vez."));
-  await delay(REDUCED?150:900);
+  await botDelay(REDUCED?150:900);
   if(!alive()) return;
 
   if(room && canSuggestHere(p)){
@@ -4313,7 +4599,7 @@ async function botTurn(p,seq){
         return;
       }
     }
-    await delay(REDUCED?100:650);
+    await botDelay(REDUCED?100:650);
     if(!alive()) return;
   }
 
@@ -4337,7 +4623,10 @@ function openRules(){
     'Quando outro jogador recebe uma refutação, nada é marcado no seu caderno: você deduz sozinho e anota tocando nas linhas (?, ✕, !).</li>'+
     '<li><strong>Ninguém refutou?</strong> Se você também não tem aquelas cartas, elas estão no envelope. Acuse!</li>'+
     '<li><strong>Acusação final:</strong> pode ser feita em qualquer momento da sua vez. Acertou os três, venceu. '+
-    'Errou, está fora da disputa — mas continua mostrando cartas nas sugestões dos outros.</li>'+
+    'Errou, você é eliminado — mas a partida não acaba: os outros continuam investigando até alguém acertar, '+
+    'e o envelope só é revelado se todos forem eliminados. Quem caiu não anda, não sugere e não acusa de novo, '+
+    'mas continua mostrando cartas nas sugestões dos outros, assistindo e usando caderno, conversa e reações. '+
+    'No solo, quem erra assiste aos detetives IA e pode acelerar ou pular até a revelação.</li>'+
     '<li><strong>A revelação:</strong> quando o caso termina, uma cena em tela cheia mostra a verdade — '+
     '“Foi tal pessoa, com tal arma, em tal lugar” — com o culpado confessando o crime, com vozes '+
     'em português (narrador e cada suspeito com a sua) quando os efeitos estão ligados. Se a acusação estiver errada, o acusado aparece negando antes da eliminação. '+
@@ -4345,7 +4634,8 @@ function openRules(){
     '<li><strong>Mesmo cômodo:</strong> para sugerir de novo do mesmo lugar, você precisa sair e voltar em outro turno.</li>'+
     '<li><strong>Áudio:</strong> a trilha de suspense com chuva e trovões distantes e os efeitos de cada ação '+
     '(dado, passos, porta, carta, sugestão, acusação) podem ser ligados e desligados nos botões '+
-    '<strong>Música</strong> e <strong>Efeitos</strong>. O som começa no primeiro toque na tela.</li>'+
+    '<strong>Música</strong> e <strong>Efeitos</strong>, que mostram o estado real do som. '+
+    'Se o navegador bloquear o áudio, toque em qualquer botão do jogo que ele destrava.</li>'+
     '<li><strong>Câmera do tabuleiro:</strong> ao andar, o tabuleiro abre em tela cheia, ampliado, e a câmera '+
     'acompanha o peão caminhando casa por casa — com o rastro do caminho e os passos que faltam — até chegar '+
     'ao cômodo, com o nome dele em destaque e o som da porta. Depois a tela normal volta para continuar a vez. '+
@@ -4569,14 +4859,14 @@ async function botFinishAfterSuggestion(p,seq,result){
       return;
     }
   }
-  await delay(REDUCED?100:500);
+  await botDelay(REDUCED?100:500);
   if(seq!==gameSeq || !G || G.over || G.players[G.current]!==p) return;
   if(p.connected && G.mode==="online"){ afterSuggestionHuman(p,result); return; }
   await botDecideAccuseOrEnd(p,seq);
 }
 async function botContinue(p,seq){
   function alive(){ return seq===gameSeq && G && !G.over && G.players[G.current]===p; }
-  await delay(REDUCED?150:700);
+  await botDelay(REDUCED?150:700);
   if(!alive()) return;
   if(p.connected && G.mode==="online"){ syncBroadcastNow(); return; }
   if(G.phase==="move"){
@@ -4588,7 +4878,7 @@ async function botContinue(p,seq){
     else { p.lastSuggestRoom=null; addLog("<strong>"+esc(p.name)+"</strong> (IA) avançou pelos corredores."); }
     G.phase="decide"; G.reachable={};
     renderBoard(); syncBroadcastNow();
-    await delay(REDUCED?100:600);
+    await botDelay(REDUCED?100:600);
     if(!alive()) return;
     if(p.connected && G.mode==="online"){ syncBroadcastNow(); return; }
   }
@@ -5362,8 +5652,9 @@ function guestOnMessage(msg,source){
       setTimeout(function(){ if(G && !G.over){ sndLose(); buzz("lose"); } },250);
       showModal(
         '<h2>Acusação errada</h2>'+
-        '<p>O envelope não continha essa combinação. Você está fora da disputa — '+
-        'mas continua no jogo mostrando cartas quando os outros fizerem sugestões.</p>'+
+        '<p>O envelope não continha essa combinação. Você foi eliminado — não anda, não sugere e não acusa de novo. '+
+        'Mas <strong>os outros continuam jogando</strong> para descobrir a verdade, e você continua na sala: '+
+        'mostra cartas quando fizerem sugestões, usa seu caderno, a conversa e as reações.</p>'+
         '<div class="modal-actions"><button type="button" class="primary-btn" id="guest-wrong-ok">Continuar assistindo</button></div>'
       );
       $("guest-wrong-ok").addEventListener("click",closeModal);
@@ -5392,6 +5683,7 @@ function guestStartGame(msg){
   NET.started=true;
   NET.gameOverShown=false;
   NET.sndPrimed=false;
+  spectateSpeed = 1;
   NET.chat=msg.chat||[];
   gameSeq++;
   var players=[];
@@ -5601,8 +5893,8 @@ function renderGuestTurn(){
         (G.lastSuggestion.refuterIdx!==null && G.lastSuggestion.refuterIdx!==undefined
           ? "<strong>"+esc(G.players[G.lastSuggestion.refuterIdx].name)+"</strong> vai refutar em segredo."
           : "Ninguém pôde refutar.");
-    } else if(G.current===NET.myIdx && me.eliminated){
-      what="Você está fora da disputa, mas continua mostrando cartas quando fizerem sugestões. Acompanhe a investigação.";
+    } else if(me.eliminated){
+      what="Você foi eliminado, mas os outros continuam investigando. Você segue mostrando cartas quando fizerem sugestões — e pode usar caderno, conversa e reações enquanto assiste.";
     } else if(!cur.connected && cur.isHuman){
       what="<strong>"+esc(cur.name)+"</strong> desconectou; a IA está jogando no lugar dele(a) até voltar.";
     } else if(G.phase==="rolling"){
