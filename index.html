@@ -701,6 +701,198 @@
     .reveal-scene .rs-caption{bottom:max(11dvh, calc(74px + env(safe-area-inset-bottom,0px)))}
   }
 
+  /* ---------- Câmera cinematográfica do tabuleiro ----------
+     Ao andar, o tabuleiro abre em tela cheia, ampliado, e a câmera
+     acompanha o peão casa por casa até o destino; depois a cena fecha
+     e a tela normal volta para continuar a vez. É só apresentação:
+     o movimento já foi decidido e a partida segue por baixo. */
+  body.walk-cam-open{overflow:hidden}
+  .walk-cam{
+    position:fixed; inset:0; z-index:64; overflow:hidden; background:#050e14;
+    color:#f7ead0; font-family:"Archivo",system-ui,sans-serif;
+    opacity:0; transition:opacity .34s ease;
+  }
+  .walk-cam.show{opacity:1}
+  .walk-cam.leaving{opacity:0; transition:opacity .3s ease}
+  .walk-cam .wc-stage{position:absolute; inset:0; overflow:hidden}
+  .walk-cam .wc-board{
+    position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform;
+    display:grid; background:#0d2b36; border-radius:18px;
+    grid-template-columns:1.6fr .72fr 1.6fr .72fr 1.6fr;
+    grid-template-rows:1.6fr .72fr 1.6fr .72fr 1.6fr;
+    box-shadow:0 30px 90px rgba(0,0,0,.75), inset 0 0 0 3px rgba(247,234,208,.16);
+  }
+  .walk-cam .wc-cell{
+    position:relative; overflow:hidden; border-radius:12px;
+    display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+    text-align:center; color:#fff; background:#18333f;
+    box-shadow:inset 0 0 0 2px rgba(5,14,20,.55);
+  }
+  .walk-cam .wc-cell.room{background-size:cover; background-position:center}
+  .walk-cam .wc-cell.room::before{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg,rgba(5,14,20,.58) 0%,rgba(5,14,20,.05) 44%,rgba(5,14,20,.44) 100%);
+  }
+  .walk-cam .wc-cell.corridor{
+    background:radial-gradient(circle at 50% 50%, #2a4b59 0%, #17323e 78%);
+    justify-content:center;
+  }
+  .walk-cam .wc-cell.corridor::after{
+    content:""; width:11%; aspect-ratio:1; border-radius:50%;
+    background:rgba(247,234,208,.34); box-shadow:0 0 0 3px rgba(5,14,20,.25);
+  }
+  .walk-cam .wc-cell>*{position:relative; z-index:1}
+  .walk-cam .wc-room-name{
+    margin-top:5%; background:rgba(5,14,20,.76); color:#f7ead0;
+    padding:.18em .7em; border-radius:999px; max-width:94%;
+    font-family:"Playfair Display",Georgia,serif; font-weight:700; line-height:1.15;
+    font-size:calc(var(--wc-board,800px) * .026);
+    text-shadow:0 1px 2px rgba(0,0,0,.65); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .walk-cam .wc-suspects{display:flex; gap:4px; flex-wrap:wrap; justify-content:center; margin-top:4%}
+  .walk-cam .wc-suspect{
+    width:calc(var(--wc-board,800px) * .034); aspect-ratio:1; border-radius:50%;
+    overflow:hidden; border:2px solid rgba(255,255,255,.75); background:#223;
+  }
+  .walk-cam .wc-suspect img{width:100%; height:100%; object-fit:cover; object-position:50% 15%; display:block}
+  .walk-cam .wc-other-pawns{
+    position:absolute; left:0; right:0; bottom:6%;
+    display:flex; gap:5px; justify-content:center; flex-wrap:wrap; padding:0 4px;
+  }
+  .walk-cam .wc-other-pawn{
+    width:calc(var(--wc-board,800px) * .04); aspect-ratio:1; border-radius:50%;
+    color:#fff; font-weight:700; display:inline-flex; align-items:center; justify-content:center;
+    font-size:calc(var(--wc-board,800px) * .018);
+    border:2.5px solid rgba(255,255,255,.8); box-shadow:0 3px 9px rgba(0,0,0,.55);
+  }
+  .walk-cam .wc-cell.visited{box-shadow:inset 0 0 0 3px rgba(224,168,60,.55), inset 0 0 42px rgba(224,168,60,.20)}
+  .walk-cam .wc-cell.dest{box-shadow:inset 0 0 0 4px #e0a83c, inset 0 0 54px rgba(224,168,60,.34)}
+  .walk-cam .wc-cell.dest::after{
+    content:""; position:absolute; inset:5%; border-radius:14px; pointer-events:none; z-index:2;
+    border:3px solid rgba(247,234,208,.9); animation:wcDestPulse 1.15s ease-in-out infinite;
+  }
+  .walk-cam .wc-cell.corridor.dest::after{width:auto; aspect-ratio:auto; background:transparent; box-shadow:none}
+  @keyframes wcDestPulse{
+    0%,100%{opacity:.35; transform:scale(.985)}
+    50%{opacity:1; transform:scale(1)}
+  }
+  .walk-cam .wc-cell.arrived{filter:brightness(1.28) saturate(1.08)}
+  .walk-cam .wc-trail{position:absolute; left:0; top:0; z-index:3; pointer-events:none; overflow:visible}
+  .walk-cam .wc-hero{
+    position:absolute; z-index:4; transform:translate(-50%,-50%);
+    width:calc(var(--wc-board,800px) * .064); aspect-ratio:1; pointer-events:none;
+  }
+  .walk-cam .wc-hero-glow{
+    position:absolute; inset:-72%; border-radius:50%;
+    background:radial-gradient(circle, rgba(255,214,140,.42) 0%, rgba(255,190,90,.16) 42%, transparent 70%);
+    animation:wcGlow 1.5s ease-in-out infinite;
+  }
+  @keyframes wcGlow{0%,100%{opacity:.72; transform:scale(.96)}50%{opacity:1; transform:scale(1.05)}}
+  .walk-cam .wc-hero-shadow{
+    position:absolute; left:8%; right:8%; bottom:-13%; height:20%; border-radius:50%;
+    background:rgba(0,0,0,.52); filter:blur(3px);
+    animation:wcShadow .4s ease-in-out infinite;
+  }
+  @keyframes wcShadow{0%,100%{transform:scaleX(1); opacity:.85}50%{transform:scaleX(.78); opacity:.55}}
+  .walk-cam .wc-hero-pawn{
+    position:absolute; inset:0; border-radius:50%; color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    font-family:"Playfair Display",Georgia,serif; font-weight:800;
+    font-size:calc(var(--wc-board,800px) * .03); letter-spacing:.02em;
+    border:calc(var(--wc-board,800px) * .005) solid rgba(255,255,255,.92);
+    box-shadow:0 14px 30px rgba(0,0,0,.62), inset 0 -12px 22px rgba(0,0,0,.30), inset 0 9px 16px rgba(255,255,255,.22);
+    animation:wcBob .4s ease-in-out infinite;
+  }
+  @keyframes wcBob{
+    0%,100%{transform:translateY(0) rotate(-1.6deg)}
+    50%{transform:translateY(-11%) rotate(1.6deg)}
+  }
+  .walk-cam.arrived .wc-hero-pawn{animation:wcArriveHop .62s cubic-bezier(.2,.9,.3,1.35) both}
+  .walk-cam.arrived .wc-hero-shadow{animation:none}
+  @keyframes wcArriveHop{
+    0%{transform:translateY(0) scale(1)}
+    42%{transform:translateY(-22%) scale(1.1)}
+    100%{transform:translateY(0) scale(1.06)}
+  }
+  .walk-cam .wc-vignette{
+    position:absolute; inset:0; pointer-events:none; z-index:5;
+    background:
+      linear-gradient(180deg, rgba(3,9,13,.88) 0%, rgba(3,9,13,0) 19%, rgba(3,9,13,0) 68%, rgba(3,9,13,.88) 100%),
+      radial-gradient(ellipse at 50% 46%, transparent 42%, rgba(3,9,13,.62) 100%);
+  }
+  .walk-cam .wc-progress{position:absolute; left:0; right:0; top:0; height:4px; z-index:8; background:rgba(247,234,208,.16)}
+  .walk-cam .wc-progress span{display:block; height:100%; width:0; background:#e0a83c}
+  .walk-cam.playing .wc-progress span{transition:width linear; width:100%}
+  .walk-cam .wc-top{
+    position:absolute; z-index:7; left:0; right:0; top:0;
+    display:flex; align-items:center; gap:12px;
+    padding:calc(14px + env(safe-area-inset-top,0px)) 16px 10px;
+    text-shadow:0 2px 12px rgba(0,0,0,.85);
+  }
+  .walk-cam .wc-top-pawn{
+    flex:0 0 auto; width:46px; height:46px; border-radius:50%; color:#fff;
+    display:inline-flex; align-items:center; justify-content:center; font-weight:800;
+    border:3px solid rgba(255,255,255,.85); box-shadow:0 5px 16px rgba(0,0,0,.55);
+  }
+  .walk-cam .wc-top-text{min-width:0; flex:1 1 auto}
+  .walk-cam .wc-who{
+    font-family:"Playfair Display",Georgia,serif; font-weight:800; line-height:1.12;
+    font-size:clamp(1.08rem,5vw,1.9rem); color:#fff7e6;
+  }
+  .walk-cam .wc-sub{color:#e8dcc0; font-size:clamp(.8rem,3.5vw,1rem); margin-top:2px; line-height:1.3}
+  .walk-cam .wc-steps{
+    flex:0 0 auto; text-align:center; background:rgba(5,14,20,.72);
+    border:1.5px solid rgba(224,168,60,.75); border-radius:14px; padding:5px 13px 7px;
+    box-shadow:0 8px 22px rgba(0,0,0,.45);
+  }
+  .walk-cam .wc-steps strong{
+    display:block; font-family:"IBM Plex Mono",monospace; font-weight:600;
+    font-size:1.55rem; line-height:1; color:#f3dfae;
+  }
+  .walk-cam .wc-steps span{font-size:.62rem; letter-spacing:.07em; text-transform:uppercase; color:#d9cba6; white-space:nowrap}
+  .walk-cam .wc-arrival{
+    position:absolute; z-index:7; left:50%; transform:translate(-50%,18px); opacity:0;
+    bottom:calc(92px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    width:min(920px,92vw); text-align:center; pointer-events:none;
+    text-shadow:0 3px 18px rgba(0,0,0,.92), 0 1px 3px rgba(0,0,0,.95);
+    transition:opacity .42s ease, transform .42s cubic-bezier(.2,.8,.3,1);
+  }
+  .walk-cam.arrived .wc-arrival{opacity:1; transform:translate(-50%,0)}
+  .walk-cam .wc-arrival-kicker{
+    font-family:"IBM Plex Mono",monospace; font-size:.76rem; letter-spacing:.22em;
+    color:#e8c87a; text-transform:uppercase; margin-bottom:5px;
+  }
+  .walk-cam .wc-arrival-name{
+    font-family:"Playfair Display",Georgia,serif; font-weight:800; line-height:1.05;
+    font-size:clamp(2rem,8vw,4.2rem); color:#fff7e6;
+  }
+  .walk-cam .wc-arrival-sub{color:#e6dcc4; font-size:clamp(.94rem,3.8vw,1.12rem); margin-top:6px}
+  .walk-cam .wc-skip{
+    position:absolute; z-index:8; right:16px;
+    bottom:calc(16px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    background:rgba(5,14,20,.82); color:#f7ead0; border:1.5px solid rgba(247,234,208,.62);
+    border-radius:999px; padding:10px 22px; font-weight:700; min-height:50px; min-width:104px;
+    box-shadow:0 10px 26px rgba(0,0,0,.5); touch-action:manipulation;
+  }
+  .walk-cam .wc-skip:hover,.walk-cam .wc-skip:focus-visible{border-color:#e8c87a; outline:3px solid rgba(224,168,60,.35)}
+  .walk-cam .wc-skip:active{transform:scale(.96)}
+  .walk-cam .wc-where{
+    position:absolute; z-index:7; left:16px;
+    bottom:calc(22px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    background:rgba(5,14,20,.72); border:1.5px solid rgba(247,234,208,.34);
+    color:#f0e4c8; border-radius:999px; padding:8px 15px; font-weight:600; font-size:.9rem;
+    max-width:calc(100vw - 150px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-shadow:0 1px 4px rgba(0,0,0,.8);
+  }
+  @media (max-width:560px){
+    .walk-cam .wc-top{gap:9px; padding-left:12px; padding-right:12px}
+    .walk-cam .wc-top-pawn{width:40px; height:40px}
+    .walk-cam .wc-steps{padding:4px 10px 6px}
+    .walk-cam .wc-steps strong{font-size:1.3rem}
+    .walk-cam .wc-where{left:12px; font-size:.82rem; max-width:calc(100vw - 142px)}
+    .walk-cam .wc-skip{right:12px; min-width:96px}
+  }
+
   @media (max-width:900px){
     .hero{grid-template-columns:1fr}
     .hero-img{min-height:0; aspect-ratio:16/10; width:100%}
@@ -746,6 +938,11 @@
     *{transition:none !important}
     .reveal-scene .rs-room,.reveal-scene .rs-suspect,
     .reveal-scene .rs-weapon-wrap{transition:opacity .2s ease !important}
+    /* Câmera do tabuleiro: com movimento reduzido ela nem abre (o peão
+       vai direto); se abrir, sem zoom, sem balanço e sem pulso. */
+    .walk-cam .wc-board,.walk-cam .wc-hero,.walk-cam .wc-arrival{transition:none !important}
+    .walk-cam .wc-hero-pawn,.walk-cam .wc-hero-glow,.walk-cam .wc-hero-shadow,
+    .walk-cam .wc-cell.dest::after{animation:none !important}
   }
 </style>
 </head>
@@ -833,8 +1030,9 @@
           <button type="button" class="ghost-btn" id="music-btn-setup" aria-pressed="true">Música: ligada</button>
           <button type="button" class="ghost-btn" id="sfx-btn-setup" aria-pressed="true">Efeitos: ligados</button>
           <button type="button" class="ghost-btn" id="vibrate-btn-setup" aria-pressed="true">Vibração: ligada</button>
+          <button type="button" class="ghost-btn" id="cam-btn-setup" aria-pressed="true">Câmera: ligada</button>
         </div>
-        <p class="audio-note">A trilha de suspense, a chuva e os trovões distantes começam no seu primeiro toque na tela. A vibração avisa a sua vez, a acusação final e o fim da partida, onde o aparelho suporta.</p>
+        <p class="audio-note">A trilha de suspense, a chuva e os trovões distantes começam no seu primeiro toque na tela. A vibração avisa a sua vez, a acusação final e o fim da partida, onde o aparelho suporta. Com a câmera ligada, ao andar o tabuleiro abre em tela cheia e acompanha o peão caminhando até o destino — dá para pular a cena ou desligar a câmera e andar do jeito normal.</p>
       </div>
     </div>
 
@@ -888,6 +1086,7 @@
         <button type="button" class="ghost-btn" id="music-btn" aria-pressed="true">Música: ligada</button>
         <button type="button" class="ghost-btn" id="sfx-btn" aria-pressed="true">Efeitos: ligados</button>
         <button type="button" class="ghost-btn" id="vibrate-btn" aria-pressed="true">Vibração: ligada</button>
+        <button type="button" class="ghost-btn" id="cam-btn" aria-pressed="true">Câmera: ligada</button>
         <button type="button" class="ghost-btn" id="rules-btn">Regras</button>
         <button type="button" class="ghost-btn" id="new-case-btn">Novo caso</button>
       </div>
@@ -948,6 +1147,7 @@
 </main>
 
 <div id="overlay-root"></div>
+<div id="walk-cam-root"></div>
 <div id="reveal-root"></div>
 <div id="toast-root"></div>
 <div id="lightning" aria-hidden="true"></div>
@@ -1306,9 +1506,19 @@ function sndTick(){ sfxNoise(0.05,"bandpass",2200,1400,0.06,0,2); }
 function sndJoin(){ beep(587.33,0.25,"sine",0.045,0); beep(880,0.35,"sine",0.045,0.13); }
 function sndChat(){ beep(1046.5,0.14,"sine",0.03,0); }
 function sndReaction(){ beep(784,0.12,"sine",0.04,0); beep(1174.7,0.18,"sine",0.035,0.09); }
-function sndStepTick(){
-  sfxNoise(0.08,"lowpass",400,150,0.13,0,0.6);
-  beep(84,0.09,"sine",0.04,0);
+function sndStepTick(alt){
+  /* passos alternando o pé: um um pouquinho mais grave que o outro */
+  sfxNoise(0.08,"lowpass",alt?340:430,140,0.13,0,0.6);
+  beep(alt?74:88,0.09,"sine",0.04,0);
+}
+function sndCamWhoosh(opening){
+  /* a câmera mergulhando no tabuleiro (e voltando, ao fechar) */
+  if(opening){
+    sfxNoise(0.55,"bandpass",320,1500,0.055,0,1.1);
+    beep(196,0.5,"sine",0.022,0);
+  } else {
+    sfxNoise(0.4,"bandpass",1300,380,0.045,0,1.1);
+  }
 }
 
 /* ================= Animações, vibração e reações =================
@@ -1373,6 +1583,7 @@ function showTurnBanner(text){
   turnBannerTimer = setTimeout(function(){ el.classList.remove("show"); },2000);
 }
 function clearFx(){
+  cancelWalkCam();
   cancelRevealScenes();
   Object.keys(walkVisual).forEach(function(k){
     if(walkVisual[k].timer) clearTimeout(walkVisual[k].timer);
@@ -1425,8 +1636,51 @@ function highlightRoomIf(nodeId){
 }
 /* Peão andando casa por casa. Não bloqueia nada: p.pos já é o destino e
    walkVisual só decide onde o peão é desenhado até chegar. Se outra
-   animação começar ou a partida trocar, esta é cancelada sem travar. */
+   animação começar ou a partida trocar, esta é cancelada sem travar.
+   Com a câmera ligada, a caminhada abre em tela cheia (startWalkCam):
+   o tabuleiro ampliado segue o peão até o destino e depois a tela
+   normal volta para continuar a vez. A lógica e a sincronização não
+   esperam a cena — ela é só a apresentação do movimento já decidido,
+   vale para o jogador local, para o movimento remoto na sala online
+   e para os detetives IA, e pode ser pulada a qualquer momento. */
+var camOn = true;
+var walkCam = null;         /* cena de câmera tocando agora, se houver */
+var lastOwnWalk = null;     /* último movimento próprio (convidado online) */
+function updateCamButtons(){
+  ["cam-btn","cam-btn-setup"].forEach(function(id){
+    var el = $(id); if(!el) return;
+    el.textContent = "Câmera: "+(camOn ? "ligada" : "desligada");
+    el.setAttribute("aria-pressed", camOn ? "true" : "false");
+  });
+}
+function toggleCam(){
+  camOn = !camOn;
+  updateCamButtons();
+  if(!camOn) finishWalkCam(); /* desligar no meio encerra a cena atual */
+  else sndTick();
+}
+/* A câmera só rouba a tela quando é seguro: nada de interromper um
+   modal de decisão, a cena de revelação ou quem está digitando na
+   conversa — nesses casos o peão anda do jeito normal, sem perder
+   nada do que estava aberto. Caderno/registro/conversa em leitura
+   voltam exatamente como estavam quando a cena fecha. */
+function camShouldPlay(){
+  if(!camOn || REDUCED || !G || G.over) return false;
+  if(modalOpen()) return false;
+  if(typeof revealState!=="undefined" && revealState) return false;
+  if(document.visibilityState==="hidden") return false;
+  var ae = document.activeElement;
+  if(ae && (ae.tagName==="INPUT" || ae.tagName==="TEXTAREA" ||
+            ae.tagName==="SELECT" || ae.isContentEditable)) return false;
+  var gs = $("game-screen");
+  if(!gs || gs.classList.contains("hidden")) return false;
+  return true;
+}
 function animateWalk(p,from,to,done){
+  if(walkCam){
+    if(walkCam.p.idx===p.idx && walkCam.to===to) return; /* já está na tela */
+    finishWalkCam(); /* outra caminhada: encerra a cena anterior */
+  }
   var old = walkVisual[p.idx];
   if(old && old.timer) clearTimeout(old.timer);
   delete walkVisual[p.idx];
@@ -1439,14 +1693,21 @@ function animateWalk(p,from,to,done){
   }
   var path = bfsPath(from,to);
   if(path.length<2){ renderBoard(); if(done) done(); return; }
+  if(isGuestOnline() && p.idx===NET.myIdx)
+    lastOwnWalk = {idx:p.idx, to:to, at:Date.now()};
   var w = {path:path, step:0, timer:null};
   walkVisual[p.idx] = w;
   renderBoard();
+  /* O anfitrião avisa a sala já no começo da caminhada, para todo
+     mundo acompanhar o peão ao mesmo tempo (e não só quando a cena
+     do anfitrião terminar). */
+  if(isHostOnline()) syncBroadcastNow();
+  if(camShouldPlay()){ startWalkCam(p,path,w,done); return; }
   var stepMs = path.length>5 ? 150 : 190;
   function advance(){
     if(!G || walkVisual[p.idx]!==w) return;
     w.step++;
-    sndStepTick();
+    sndStepTick(w.step%2);
     if(w.step>=path.length-1){
       delete walkVisual[p.idx];
       renderBoard();
@@ -1458,6 +1719,297 @@ function animateWalk(p,from,to,done){
     w.timer = setTimeout(advance,stepMs);
   }
   w.timer = setTimeout(advance,stepMs);
+}
+
+/* ---------- Câmera cinematográfica do tabuleiro ---------- */
+var WC_COLS = [1.6,.72,1.6,.72,1.6]; /* mesmas proporções do tabuleiro */
+function wcNodeCenter(c,nodeId){
+  var xy = nodeXY(nodeId);
+  function center(i){
+    var start = 0;
+    for(var k=0;k<i;k++) start += WC_COLS[k];
+    var unit = (c.B - 6*c.gap)/6.24; /* moldura + vãos entre casas */
+    return c.gap + start*unit + i*c.gap + WC_COLS[i]*unit/2;
+  }
+  return {x:center(xy.x), y:center(xy.y)};
+}
+function wcApplyCamera(c,nodeId,zoom,ms){
+  c.curNode = nodeId; c.curZoom = zoom;
+  var ctr = wcNodeCenter(c,nodeId);
+  var vw = window.innerWidth, vh = window.innerHeight;
+  var tx = vw/2 - ctr.x*zoom;
+  var ty = vh*(c.focusY||0.46) - ctr.y*zoom;
+  /* a câmera pode passar um pouco da borda do tabuleiro (a vinheta
+     escura cobre) para o peão não ficar espremido no canto da tela */
+  if(c.B*zoom>=vw) tx = Math.min(vw*0.08, Math.max(vw-c.B*zoom-vw*0.08, tx));
+  else tx = (vw-c.B*zoom)/2;
+  if(c.B*zoom>=vh) ty = Math.min(vh*0.10, Math.max(vh-c.B*zoom-vh*0.10, ty));
+  else ty = (vh-c.B*zoom)/2;
+  var ease = "cubic-bezier(.45,.05,.35,1)";
+  c.boardEl.style.transition = ms>0 ? "transform "+ms+"ms "+ease : "none";
+  c.boardEl.style.transform = "translate("+tx+"px,"+ty+"px) scale("+zoom+")";
+  c.heroEl.style.transition = ms>0
+    ? "left "+ms+"ms "+ease+", top "+ms+"ms "+ease : "none";
+  c.heroEl.style.left = ctr.x+"px";
+  c.heroEl.style.top = ctr.y+"px";
+}
+function wcAfter(c,ms,fn){
+  var t = setTimeout(function(){ if(!c.finished) fn(); },ms);
+  c.timers.push(t);
+  return t;
+}
+function wcLocationLabel(nodeId){
+  var room = roomOfNode(nodeId);
+  return room ? room.name : "corredor";
+}
+function wcUpdateHud(c){
+  var remaining = c.path.length-1-c.w.step;
+  c.stepsNumEl.textContent = remaining;
+  c.stepsLblEl.textContent = c.arrived ? "chegou"
+    : remaining===1 ? "passo restante" : "passos restantes";
+  c.whereEl.textContent = "Agora: "+wcLocationLabel(c.path[c.w.step]);
+  var pts = c.path.slice(0,c.w.step+1).map(function(id){
+    var ctr = wcNodeCenter(c,id);
+    return ctr.x+","+ctr.y;
+  }).join(" ");
+  c.trailDoneEl.setAttribute("points",pts);
+  c.trailDotsEl.innerHTML = c.path.slice(0,c.w.step+1).map(function(id){
+    var ctr = wcNodeCenter(c,id);
+    return '<circle cx="'+ctr.x+'" cy="'+ctr.y+'" r="'+(c.B*0.010)+
+      '" fill="#f7ead0" stroke="'+c.p.color+'" stroke-width="'+(c.B*0.004)+'"/>';
+  }).join("");
+  c.path.forEach(function(id,i){
+    if(i<=c.w.step && c.cellEls[id]) c.cellEls[id].classList.add("visited");
+  });
+}
+function wcDoneOnce(c){
+  if(c.doneCalled) return;
+  c.doneCalled = true;
+  if(c.done) c.done(); /* o som da porta mora aqui, como antes */
+}
+function wcTeardown(c){
+  c.timers.forEach(function(t){ clearTimeout(t); });
+  c.timers = [];
+  window.removeEventListener("resize",c.onResize);
+  document.removeEventListener("keydown",c.onKey,true);
+  if(c.el){
+    c.el.removeEventListener("touchmove",c.onTouchMove);
+    c.el.removeEventListener("wheel",c.onTouchMove);
+  }
+  document.body.classList.remove("walk-cam-open");
+  if(c.prevFocus && c.prevFocus!==document.body &&
+     document.contains(c.prevFocus) && c.prevFocus.focus){
+    try{ c.prevFocus.focus({preventScroll:true}); }catch(e){}
+  }
+}
+function wcFinish(c){
+  if(c.finished) return;
+  c.finished = true;
+  if(walkCam===c) walkCam = null;
+  c.w.step = c.path.length-1;
+  if(walkVisual[c.p.idx]===c.w) delete walkVisual[c.p.idx];
+  wcTeardown(c);
+  if(G){ renderBoard(); highlightRoomIf(c.to); }
+  if(isHostOnline()) syncBroadcastNow();
+  sndCamWhoosh(false);
+  var el = c.el;
+  if(el){
+    el.classList.add("leaving");
+    setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); },340);
+  }
+  wcDoneOnce(c);
+}
+/* Pular a cena / um modal ou a revelação precisam da tela: encerra já,
+   com o peão no destino e a vez pronta para continuar. */
+function finishWalkCam(){ if(walkCam) wcFinish(walkCam); }
+/* Troca de partida: some com a cena sem disparar o fim da caminhada. */
+function cancelWalkCam(){
+  var c = walkCam;
+  if(!c) return;
+  c.finished = true;
+  walkCam = null;
+  wcTeardown(c);
+  if(c.el && c.el.parentNode) c.el.parentNode.removeChild(c.el);
+}
+function wcArrive(c){
+  if(c.finished || c.arrived) return;
+  c.arrived = true;
+  c.el.classList.add("arrived");
+  if(c.cellEls[c.to]) c.cellEls[c.to].classList.add("arrived");
+  wcUpdateHud(c);
+  c.focusY = 0.40; /* sobe o enquadramento para o nome do cômodo caber */
+  wcApplyCamera(c,c.to,c.zoom*1.14,Math.round(c.holdMs*0.72));
+  wcDoneOnce(c); /* porta do cômodo, no instante da chegada */
+  wcAfter(c,c.holdMs,function(){ wcFinish(c); });
+}
+function startWalkCam(p,path,w,done){
+  var to = path[path.length-1];
+  var destRoom = roomOfNode(to);
+  var isBot = !p.isHuman;
+  var vw = window.innerWidth, vh = window.innerHeight;
+  var B = Math.round(Math.max(vw,vh)*1.02);
+  var gap = Math.max(4,Math.round(B*0.007));
+  var targetCell = Math.min(360,Math.max(240,vw*0.8));
+  var zoom = Math.min(1.65,Math.max(0.82,targetCell/(0.2564*B)));
+  var c = {
+    p:p, path:path, to:to, w:w, done:done, doneCalled:false,
+    finished:false, arrived:false, timers:[], B:B, gap:gap, zoom:zoom,
+    stepMs:isBot?305:415,
+    introMs:Math.round((isBot?430:600)*(path.length<3?0.75:1)),
+    holdMs:destRoom ? (isBot?850:1200) : (isBot?600:800),
+    prevFocus:document.activeElement, curNode:path[0], curZoom:zoom
+  };
+  walkCam = c;
+
+  var cellsHtml = "";
+  for(var id=0;id<25;id++){
+    var room = roomOfNode(id);
+    var inner = "";
+    if(room){
+      inner += '<span class="wc-room-name">'+esc(room.name)+'</span>';
+      var here = SUSPECTS.filter(function(s){ return G.suspectAt[s.id]===room.id; });
+      if(here.length){
+        inner += '<span class="wc-suspects">'+here.map(function(s){
+          return '<span class="wc-suspect" title="'+esc(s.name)+
+            '"><img src="'+IMG[s.id]+'" alt="" /></span>';
+        }).join("")+'</span>';
+      }
+    }
+    var others = G.players.filter(function(x){
+      return x.idx!==p.idx && displayPos(x)===id;
+    });
+    if(others.length){
+      inner += '<span class="wc-other-pawns">'+others.map(function(x){
+        return '<span class="wc-other-pawn" title="'+esc(x.name)+
+          '" style="background:'+x.color+(x.eliminated?';opacity:.45':'')+'">'+
+          esc(initials(x.name))+'</span>';
+      }).join("")+'</span>';
+    }
+    cellsHtml += '<div class="wc-cell '+(room?"room":"corridor")+
+      (id===to?" dest":"")+'" data-node="'+id+'"'+
+      (room?' style="background-image:url(\''+IMG[room.id]+'\')"':"")+'>'+inner+'</div>';
+  }
+  var aheadPts = path.map(function(nodeId){
+    var ctr = wcNodeCenter(c,nodeId);
+    return ctr.x+","+ctr.y;
+  }).join(" ");
+  var diceTxt = (G.current===p.idx && G.dice)
+    ? "Tirou "+G.dice+" no dado · " : "";
+  var destTxt = destRoom ? "destino: "+destRoom.name : "destino: um corredor";
+
+  var root = $("walk-cam-root");
+  root.innerHTML =
+    '<div class="walk-cam" role="dialog" aria-modal="true" aria-label="'+
+      esc(p.name)+' caminhando pela mansão até '+
+      esc(destRoom?destRoom.name:"um corredor")+'">'+
+      '<div class="wc-stage">'+
+        '<div class="wc-board">'+cellsHtml+
+          '<svg class="wc-trail" viewBox="0 0 '+B+" "+B+'" width="'+B+'" height="'+B+'" aria-hidden="true">'+
+            '<polyline points="'+aheadPts+'" fill="none" stroke="rgba(224,168,60,.38)" '+
+              'stroke-width="'+(B*0.006)+'" stroke-linecap="round" stroke-linejoin="round" '+
+              'stroke-dasharray="1 '+(B*0.02)+'"/>'+
+            '<g class="wc-trail-dots"></g>'+
+            '<polyline class="wc-trail-done" points="" fill="none" stroke="#e0a83c" '+
+              'stroke-width="'+(B*0.009)+'" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/>'+
+          '</svg>'+
+          '<div class="wc-hero" aria-hidden="true">'+
+            '<span class="wc-hero-glow"></span><span class="wc-hero-shadow"></span>'+
+            '<span class="wc-hero-pawn" style="background:'+p.color+'">'+
+              esc(initials(p.name))+'</span>'+
+          '</div>'+
+        '</div>'+
+      '</div>'+
+      '<div class="wc-vignette"></div>'+
+      '<div class="wc-progress"><span></span></div>'+
+      '<div class="wc-top">'+
+        '<span class="wc-top-pawn" style="background:'+p.color+'">'+esc(initials(p.name))+'</span>'+
+        '<div class="wc-top-text">'+
+          '<div class="wc-who">'+esc(p.name)+' está caminhando</div>'+
+          '<div class="wc-sub">'+esc(diceTxt+destTxt)+'</div>'+
+        '</div>'+
+        '<div class="wc-steps"><strong>0</strong><span>passos restantes</span></div>'+
+      '</div>'+
+      '<div class="wc-arrival">'+
+        '<div class="wc-arrival-kicker">'+esc(p.name)+(destRoom?" entrou em":" parou em")+'</div>'+
+        '<div class="wc-arrival-name">'+esc(destRoom?destRoom.name:"Corredor")+'</div>'+
+        '<div class="wc-arrival-sub">'+
+          esc(destRoom?destRoom.flavor:"Um corredor silencioso da mansão.")+'</div>'+
+      '</div>'+
+      '<div class="wc-where"></div>'+
+      '<button type="button" class="wc-skip">Pular</button>'+
+    '</div>';
+
+  c.el = root.querySelector(".walk-cam");
+  c.boardEl = root.querySelector(".wc-board");
+  c.heroEl = root.querySelector(".wc-hero");
+  c.stepsNumEl = root.querySelector(".wc-steps strong");
+  c.stepsLblEl = root.querySelector(".wc-steps span");
+  c.whereEl = root.querySelector(".wc-where");
+  c.trailDoneEl = root.querySelector(".wc-trail-done");
+  c.trailDotsEl = root.querySelector(".wc-trail-dots");
+  c.cellEls = {};
+  root.querySelectorAll(".wc-cell").forEach(function(cell){
+    c.cellEls[Number(cell.getAttribute("data-node"))] = cell;
+  });
+  c.el.style.setProperty("--wc-board",B+"px");
+  c.boardEl.style.width = B+"px";
+  c.boardEl.style.height = B+"px";
+  c.boardEl.style.gap = gap+"px";
+  c.boardEl.style.padding = gap+"px";
+  var pawnEl = root.querySelector(".wc-hero-pawn");
+  var shadowEl = root.querySelector(".wc-hero-shadow");
+  pawnEl.style.animationDuration = c.stepMs+"ms";
+  shadowEl.style.animationDuration = c.stepMs+"ms";
+
+  var totalMs = c.introMs + (path.length-1)*c.stepMs + c.holdMs;
+  var bar = root.querySelector(".wc-progress span");
+  bar.style.transitionDuration = totalMs+"ms";
+
+  c.onResize = function(){ if(!c.finished) wcApplyCamera(c,c.curNode,c.curZoom,0); };
+  window.addEventListener("resize",c.onResize);
+  c.onKey = function(ev){
+    if(c.finished) return;
+    if(ev.key==="Escape"){ ev.preventDefault(); ev.stopPropagation(); wcFinish(c); }
+    else if(ev.key==="Tab"){
+      ev.preventDefault();
+      var skip = c.el.querySelector(".wc-skip");
+      if(skip) skip.focus({preventScroll:true});
+    }
+  };
+  document.addEventListener("keydown",c.onKey,true);
+  c.onTouchMove = function(ev){ ev.preventDefault(); };
+  c.el.addEventListener("touchmove",c.onTouchMove,{passive:false});
+  c.el.addEventListener("wheel",c.onTouchMove,{passive:false});
+  root.querySelector(".wc-skip").addEventListener("click",function(){ wcFinish(c); });
+
+  document.body.classList.add("walk-cam-open");
+  wcUpdateHud(c);
+  /* abre vendo mais do tabuleiro e mergulha até o peão */
+  wcApplyCamera(c,path[0],Math.max(0.42,zoom*0.5),0);
+  sndCamWhoosh(true);
+  requestAnimationFrame(function(){
+    if(c.finished) return;
+    c.el.classList.add("show");
+    c.el.classList.add("playing");
+    wcApplyCamera(c,path[0],zoom,c.introMs);
+    var skip = c.el.querySelector(".wc-skip");
+    if(skip){ try{ skip.focus({preventScroll:true}); }catch(e){} }
+  });
+
+  function advance(){
+    if(c.finished || !G) return;
+    w.step++;
+    sndStepTick(w.step%2);
+    wcUpdateHud(c);
+    wcApplyCamera(c,path[w.step],zoom,c.stepMs);
+    renderBoard(); /* o tabuleiro normal acompanha por baixo da cena */
+    if(w.step>=path.length-1){
+      wcAfter(c,c.stepMs,function(){ wcArrive(c); });
+    } else {
+      wcAfter(c,c.stepMs,advance);
+    }
+  }
+  wcAfter(c,c.introMs,advance);
 }
 /* Dado girando na tela de quem só está assistindo (online): gira até o
    resultado sincronizado chegar, ou assenta no valor recebido. */
@@ -1857,6 +2409,7 @@ function cancelRevealScenes(){
   cancelNarration();
 }
 function startScene(scene){
+  finishWalkCam(); /* a revelação assume a tela cheia */
   if(scene.kind==="callback"){
     var cb = scene.done;
     if(cb) cb();
@@ -2922,6 +3475,7 @@ function setActions(html){
    ninguém travar a partida fechando sem responder. */
 var modalCloseHandler = null;
 function showModal(html,opts){
+  finishWalkCam(); /* decisão na tela tem prioridade sobre a câmera */
   opts = opts || {};
   var root=$("overlay-root");
   root.innerHTML='<div class="overlay" id="overlay"><div class="modal'+(opts.close?" has-close":"")+
@@ -3792,6 +4346,11 @@ function openRules(){
     '<li><strong>Áudio:</strong> a trilha de suspense com chuva e trovões distantes e os efeitos de cada ação '+
     '(dado, passos, porta, carta, sugestão, acusação) podem ser ligados e desligados nos botões '+
     '<strong>Música</strong> e <strong>Efeitos</strong>. O som começa no primeiro toque na tela.</li>'+
+    '<li><strong>Câmera do tabuleiro:</strong> ao andar, o tabuleiro abre em tela cheia, ampliado, e a câmera '+
+    'acompanha o peão caminhando casa por casa — com o rastro do caminho e os passos que faltam — até chegar '+
+    'ao cômodo, com o nome dele em destaque e o som da porta. Depois a tela normal volta para continuar a vez. '+
+    'Vale para o seu peão e para o dos outros jogadores online. Dá para tocar em <strong>Pular</strong> durante '+
+    'a cena, ou desligar a câmera no botão <strong>Câmera</strong> e andar do jeito normal.</li>'+
     '<li><strong>Animações, vibração e reações:</strong> o dado gira antes de mostrar o valor, os peões andam '+
     'casa por casa (inclusive os dos outros jogadores online), a carta revelada vira na tela, um aviso anuncia '+
     'cada troca de vez e o relâmpago acompanha o trovão. A vibração (botão <strong>Vibração</strong>) avisa a sua '+
@@ -4918,7 +5477,11 @@ function applySnapshot(s){
   s.players.forEach(function(sp){
     if(prevSnd.pos[sp.idx]!==sp.pos){
       var w=walkVisual[sp.idx];
-      if(!w || w.path[w.path.length-1]!==sp.pos){
+      /* meu próprio movimento já andou (e foi filmado) neste aparelho:
+         o snapshot confirmando o destino não repete a caminhada */
+      var ownAlreadyWalked = sp.idx===NET.myIdx && lastOwnWalk &&
+        lastOwnWalk.to===sp.pos && Date.now()-lastOwnWalk.at<20000;
+      if(!ownAlreadyWalked && (!w || w.path[w.path.length-1]!==sp.pos)){
         animateWalk(G.players[sp.idx],prevSnd.pos[sp.idx],sp.pos,function(){
           if(roomOfNode(sp.pos)) sndDoor();
         });
@@ -5212,8 +5775,12 @@ function init(){
   ["vibrate-btn","vibrate-btn-setup"].forEach(function(id){
     $(id).addEventListener("click",toggleVibrate);
   });
+  ["cam-btn","cam-btn-setup"].forEach(function(id){
+    $(id).addEventListener("click",toggleCam);
+  });
   updateAudioButtons();
   updateVibrateButtons();
+  updateCamButtons();
   $("rules-btn").addEventListener("click",openRules);
   $("new-case-btn").addEventListener("click",function(){
     if(!G||G.over){ backToSetup(); return; }
