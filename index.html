@@ -152,7 +152,34 @@
     border:2px solid var(--line); border-radius:999px; padding:5px 13px 5px 6px; font-size:.9rem; font-weight:600;
   }
   .player-chip.current{border-color:var(--amber); background:var(--amber-soft)}
-  .player-chip.eliminated{opacity:.5; text-decoration:line-through}
+  .player-chip.eliminated{opacity:.72}
+  .player-chip .seat-order{
+    font-family:"IBM Plex Mono",monospace; font-size:.72rem; font-weight:600;
+    color:var(--muted); border:1.5px solid var(--line); border-radius:999px;
+    padding:1px 6px; flex:0 0 auto;
+  }
+  .player-chip.asking{border-color:var(--red); background:var(--red-soft); opacity:1}
+  .player-chip.refuting{border-color:var(--green); background:var(--amber-soft); opacity:1}
+  .player-chip.passed{opacity:.62}
+  .player-chip.waiting{opacity:.85}
+  .refute-order{
+    background:var(--panel); border:1.5px solid var(--amber); border-radius:var(--radius);
+    padding:10px 13px; margin:0 0 10px; font-size:.9rem;
+  }
+  .refute-order .ro-title{font-weight:800; display:block; margin-bottom:6px}
+  .refute-order .ro-chain{display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+  .refute-order .ro-step{
+    display:inline-flex; align-items:center; gap:6px; border:1.5px solid var(--line);
+    border-radius:999px; padding:3px 10px 3px 4px; font-weight:600; background:var(--panel2);
+  }
+  .refute-order .ro-step .pawn-dot{width:22px; height:22px; font-size:.68rem}
+  .refute-order .ro-step.asking{border-color:var(--red); background:var(--red-soft)}
+  .refute-order .ro-step.refuting{border-color:var(--green); background:var(--amber-soft)}
+  .refute-order .ro-step.passed{opacity:.62}
+  .refute-order .ro-step.not-called{opacity:.5}
+  .refute-order .ro-arrow{color:var(--muted); font-weight:700}
+  .refute-order .ro-now{color:var(--muted); margin-top:7px}
+  .refute-order .ro-now strong{color:var(--ink)}
   .pawn-dot{
     width:26px; height:26px; border-radius:50%; color:#fff; font-weight:700; font-size:.8rem;
     display:inline-flex; align-items:center; justify-content:center; border:2px solid rgba(255,255,255,.7);
@@ -1048,8 +1075,8 @@
         <p>Na sua vez, role o dado e mova seu peão pelos corredores até um cômodo da mansão.</p></div>
       <div class="step"><span class="num">2</span><h3>Faça uma sugestão</h3>
         <p>No cômodo, sugira um suspeito e uma arma: “Foi a Helena, com a adaga, na Biblioteca!”</p></div>
-      <div class="step"><span class="num">3</span><h3>Alguém refuta</h3>
-        <p>O próximo detetive que tiver uma dessas cartas é obrigado a mostrá-la só para você.</p></div>
+      <div class="step"><span class="num">3</span><h3>Refutação em sequência</h3>
+        <p>A pergunta percorre a mesa um por um, na ordem dos turnos a partir do próximo detetive. O primeiro que tiver uma das cartas mostra uma só para você — os seguintes nem entram nessa sugestão.</p></div>
       <div class="step"><span class="num">4</span><h3>Acuse e vença</h3>
         <p>Elimine tudo no caderno e faça a acusação final. Ao revelar a verdade, o culpado confessa em cena.</p></div>
     </div>
@@ -1101,12 +1128,13 @@
 
     <div class="game-grid">
       <div class="board-col">
-        <div class="players-row" id="players-row"></div>
+        <div class="players-row" id="players-row" aria-label="Ordem dos detetives na mesa"></div>
+        <div class="refute-order hidden" id="refute-order" aria-live="polite"></div>
         <div class="reactions" id="reactions" role="group" aria-label="Reações rápidas"></div>
         <div class="board-frame">
           <div class="board" id="board" role="group" aria-label="Tabuleiro da Mansão Aurora"></div>
         </div>
-        <p class="board-note" id="board-note">Os círculos coloridos são os peões dos detetives. Os retratos pequenos num cômodo indicam onde cada suspeito foi colocado pela última sugestão.</p>
+        <p class="board-note" id="board-note">Os números nos nomes mostram a ordem da mesa (1 → 2 → 3 → 4 → volta ao 1): é nessa sequência que os turnos andam e que a pergunta de uma sugestão percorre os detetives. Os círculos coloridos são os peões.</p>
       </div>
 
       <div class="side">
@@ -3197,7 +3225,7 @@ function restoreHostLobby(save){
   NET.chat=save.chat||[]; NET.gameOverShown=false; NET.transport=null;
   NET.mqttWrappers={}; NET.reactionAt={}; NET.topicBase=null;
   NET.keyPromise=null; NET.myName=save.lobby[0].name; NET.mqttStarted=false;
-  NET.pendingRefute={};
+  clearPendingRefutes();
   $("player-name").value=NET.myName;
   setOnlineBusy(false);
   setOnlineStatus("");
@@ -3216,7 +3244,7 @@ function restoreHostRoom(save){
   NET.conns={}; NET.chat=save.chat||[]; NET.gameOverShown=false;
   NET.transport=null; NET.mqttWrappers={}; NET.reactionAt={};
   NET.topicBase=null; NET.keyPromise=null; NET.mqttStarted=false;
-  NET.pendingRefute={};
+  clearPendingRefutes();
   NET.myName=save.game.players[0].name;
   $("player-name").value=NET.myName;
   restoreFullGame(save);
@@ -3359,49 +3387,25 @@ function humanPhaseUI(p){
   humanRollPhase(p);
 }
 function resumeSuggestion(){
-  var ls=G.lastSuggestion;
+  /* Retoma a sequência exatamente de onde parou: quem já passou não é
+     perguntado de novo, quem estava escolhendo continua sendo o único
+     chamado, e quem vem depois continua aguardando (ou nem entra). */
+  var ls=normalizeLastSuggestion(G.lastSuggestion);
   var suggester=G.players[ls.suggesterIdx];
   var trio=[ls.suspect,ls.weapon,ls.room];
-  var refuter=(ls.refuterIdx===null || ls.refuterIdx===undefined)
-    ? null : G.players[ls.refuterIdx];
   var done=function(result){ afterSuggestionHuman(suggester,result); };
-  if(!refuter){
-    G.phase="decide";
-    done({refuter:null,cardId:null});
-    return;
+  G.viewIdx=(G.mode==="local") ? null : (isOnline() ? NET.myIdx : 0);
+  renderHand(); renderNotebook();
+  if(ls.stage==="choosing" && isHostOnline() &&
+     ls.refuterIdx!==null && ls.refuterIdx!==undefined){
+    var refuter=G.players[ls.refuterIdx];
+    /* Convidado ainda reconectando após a restauração da sala: espera
+       com tempo limite em vez de travar ou pular a vez dele. */
+    if(refuter.isHuman && refuter.idx!==NET.myIdx && !refuter.connected)
+      NET.refuteGraceSeat=refuter.idx;
   }
-  if(isLocalHuman(refuter)){
-    askRefuteChoice(suggester,refuter,trio,done);
-    return;
-  }
-  if(isHostOnline() && refuter.isHuman && refuter.idx!==0){
-    NET.pendingRefute[refuter.idx]={trio:trio, refuter:refuter,
-      deliver:function(cardId){
-        deliverRefutation(suggester,refuter,cardId,done); }};
-    if(refuter.connected)
-      sendToGuest(refuter.idx,{type:"refute-request",
-        suggesterName:suggester.name, suggesterIdx:suggester.idx,
-        suspect:trio[0], weapon:trio[1],
-        room:trio[2],
-        cards:refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; })});
-    G.viewIdx=NET.myIdx; renderHand(); renderNotebook();
-    setStatus(refuter.name+" vai refutar","Online · Rodada "+G.round,
-      "<strong>"+esc(refuter.name)+"</strong> tem uma das cartas da sugestão de <strong>"+
-      esc(suggester.name)+"</strong> e mostra uma em segredo assim que reconectar.");
-    setActions("");
-    syncBroadcastNow();
-    return;
-  }
-  /* IA refuta, como faria sem a interrupção. */
-  setTimeout(function(){
-    if(!G || G.over || G.phase!=="suggesting") return;
-    var cards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
-    if(!cards.length){ G.phase="decide"; done({refuter:null,cardId:null}); return; }
-    var shown=refuter.shownTo[suggester.idx]||{};
-    var preferred=cards.filter(function(id){ return shown[id]; });
-    deliverRefutation(suggester,refuter,
-      preferred.length ? preferred[0] : pick(cards,G.rng), done);
-  },700);
+  showRefutationStatus();
+  continueRefutation(suggester,trio,done);
 }
 
 function startGame(code, mode, humanCount, firstName, opts){
@@ -3448,7 +3452,7 @@ function startGame(code, mode, humanCount, firstName, opts){
     publicCards:publicCards, players:players, current:0, round:1,
     phase:"roll", dice:null, reachable:{}, log:[], over:false, winner:null,
     viewIdx:(mode==="online"?NET.myIdx:0), suspectAt:{}, startedAt:Date.now(), elapsed:0,
-    turnStartNode:players[0].pos, suggested:false
+    turnStartNode:players[0].pos, suggested:false, lastSuggestion:null
   };
   SUSPECTS.forEach(function(s){ G.suspectAt[s.id]=null; });
 
@@ -3501,6 +3505,7 @@ function renderAll(){
 }
 function renderPlayers(){
   var row=$("players-row"); row.innerHTML="";
+  var ls=(G && !G.over) ? G.lastSuggestion : null;
   G.players.forEach(function(p){
     var chip=document.createElement("span");
     var tag = !p.isHuman ? "IA"
@@ -3508,13 +3513,33 @@ function renderPlayers(){
       : G.mode==="online" ? (p.idx===NET.myIdx ? "você" : "online") : "você";
     if(p.eliminated) tag += " · fora";
     if(G.mode==="online" && p.isHuman && !p.connected) tag += " · offline";
+    var seqCls="", seqTag="";
+    if(ls && ls.order){
+      var pos=ls.order.indexOf(p.idx);
+      if(p.idx===ls.suggesterIdx) seqTag="sugeriu";
+      else if(ls.stage==="asking" && pos===ls.askPos){ seqCls=" asking"; seqTag="respondendo…"; }
+      else if(ls.stage==="passed" && pos===ls.askPos){ seqCls=" passed"; seqTag="não pode refutar"; }
+      else if((ls.stage==="choosing" || ls.stage==="done") && p.idx===ls.refuterIdx){
+        seqCls=" refuting"; seqTag=(ls.stage==="done" ? "refutou" : "refutando…");
+      }
+      else if(pos>=0 && (ls.passed||[]).indexOf(p.idx)>=0){ seqCls=" passed"; seqTag="não pode refutar"; }
+      else if(pos>=0 && (ls.stage==="choosing" || ls.stage==="done") &&
+              ls.refuterIdx!==null && ls.refuterIdx!==undefined &&
+              pos>ls.order.indexOf(ls.refuterIdx)){ seqCls=" passed"; seqTag="não entra"; }
+      else if(pos>=0 && ls.stage!=="none"){ seqCls=" waiting"; seqTag="aguardando a vez"; }
+      else if(pos>=0 && ls.stage==="none"){ seqCls=" passed"; seqTag="não pode refutar"; }
+    }
+    if(seqTag) tag = seqTag + (p.eliminated ? " · fora, mas na sequência" : "");
     chip.className="player-chip"+(G.current===p.idx&&!G.over?" current":"")+(p.eliminated?" eliminated":"")+
-      (G.mode==="online"&&p.isHuman&&!p.connected?" offline":"");
+      (G.mode==="online"&&p.isHuman&&!p.connected?" offline":"")+seqCls;
     chip.setAttribute("data-player-idx",p.idx);
-    chip.innerHTML='<span class="pawn-dot" style="background:'+p.color+'">'+esc(initials(p.name))+'</span>'+
+    chip.setAttribute("title","Posição "+(p.idx+1)+" na ordem da mesa");
+    chip.innerHTML='<span class="seat-order">'+(p.idx+1)+'º</span>'+
+      '<span class="pawn-dot" style="background:'+p.color+'">'+esc(initials(p.name))+'</span>'+
       esc(p.name)+' <span class="tag">'+tag+'</span>';
     row.appendChild(chip);
   });
+  renderRefuteOrder();
   updateReactionBar();
 }
 function renderBoard(){
@@ -3767,6 +3792,7 @@ function beginTurn(first){
   if(p.eliminated){ advanceTurn(); return; }
   p.turnsTaken++;
   G.phase="roll"; G.dice=null; G.reachable={}; G.suggested=false;
+  G.lastSuggestion=null; /* faixa da sequência é só da sugestão atual */
   G.turnStartNode=p.pos;
   renderPlayers(); renderBoard();
   var handoffComing = G.mode==="local" && isLocalHuman(p) && !first &&
@@ -4028,7 +4054,10 @@ function openSuggestion(p){
   var modal=showModal(
     '<h2>Sua sugestão</h2>'+
     '<p>Você está em <strong>'+esc(room.name)+'</strong>. Escolha um suspeito e uma arma. '+
-    'O suspeito será trazido para este cômodo, e o próximo detetive que tiver uma das três cartas terá de mostrá-la só para você.</p>'+
+    'O suspeito será trazido para este cômodo. Depois a pergunta percorre a mesa <strong>um por um, nesta ordem</strong>: '+
+    refutationOrder(p.idx).map(function(q){ return esc(q.name); }).join(" → ")+
+    '. O primeiro deles que tiver uma das três cartas mostra uma só para você — quem vier depois dele nem entra nessa sugestão. '+
+    'Quem não tiver nenhuma, passa a vez automaticamente.</p>'+
     '<div class="pick-label">Quem foi?</div><div class="pick-grid">'+pickButtons("suspect",state.suspect)+'</div>'+
     '<div class="pick-label">Com qual arma?</div><div class="pick-grid">'+pickButtons("weapon",state.weapon)+'</div>'+
     '<div class="pick-label">Onde?</div><div class="pick-grid">'+
@@ -4063,9 +4092,7 @@ function afterSuggestionHuman(p,result){
   if(!isLocalHuman(p)){
     if(isBotControlled(p)){ botFinishAfterSuggestion(p,G.id,result); return; }
     setStatus("Vez de "+p.name,"Online · Rodada "+G.round,
-      (result.refuter
-        ? "<strong>"+esc(result.refuter.name)+"</strong> refutou a sugestão de <strong>"+esc(p.name)+"</strong> em segredo."
-        : "<strong>Ninguém pôde refutar</strong> a sugestão de <strong>"+esc(p.name)+"</strong>.")+
+      suggestionSummaryHTML()+
       " Ele(a) está decidindo se acusa ou encerra o turno…");
     setActions("");
     renderAll();
@@ -4073,8 +4100,8 @@ function afterSuggestionHuman(p,result){
     return;
   }
   var msg = result.refuter
-    ? "<strong>"+esc(result.refuter.name)+"</strong> refutou sua sugestão. A carta mostrada já foi riscada no seu caderno."
-    : "<strong>Ninguém pôde refutar.</strong> Se você não tem essas cartas na mão, acabou de encontrar a verdade — considere acusar agora.";
+    ? suggestionSummaryHTML()+" A carta mostrada já foi riscada no seu caderno."
+    : "<strong>Ninguém pôde refutar</strong> — a pergunta deu a volta inteira na mesa. Se você não tem essas cartas na mão, acabou de encontrar a verdade — considere acusar agora.";
   setStatus("Sugestão feita","Rodada "+G.round,msg);
   setActions(
     '<button type="button" class="danger-btn" id="accuse-btn4">Acusação final</button>'+
@@ -4085,12 +4112,185 @@ function afterSuggestionHuman(p,result){
   renderAll();
 }
 
+/* ================= Refutação em sequência =================
+   Regra clássica, sem corrida e sem "qualquer um": a pergunta de uma
+   sugestão percorre os outros detetives UM POR VEZ, na ordem dos
+   turnos a partir do jogador seguinte a quem sugeriu, dando a volta
+   na mesa e parando antes de voltar a quem sugeriu. Quem não tiver
+   nenhuma das três cartas passa automaticamente (anúncio público,
+   sem revelar cartas). O PRIMEIRO nessa ordem que tiver alguma carta
+   é o único chamado a escolher qual mostrar, em segredo, a quem
+   sugeriu; os demais não entram nessa sugestão. Eliminados
+   continuam na sequência com suas cartas. Vale igual para IA, mesmo
+   aparelho e online — no online o anfitrião controla a sequência de
+   forma autoritativa e só o jogador da vez na sequência recebe o
+   pedido; nenhum outro aparelho recebe pedido nem fica sabendo qual
+   carta foi mostrada, exceto quem sugeriu. */
+var REFUTE_TIMEOUT_MS = 30000; /* online: escolha automática se demorar */
+var REFUTE_ASK_MS = 850;       /* pausa pública "perguntando a Fulano…" */
+var REFUTE_PASS_MS = 700;      /* pausa pública "Fulano não pode refutar" */
+function refutationOrder(suggesterIdx){
+  var order=[];
+  for(var i=1;i<4;i++) order.push(G.players[(suggesterIdx+i)%4]);
+  return order;
+}
+function refuteDelay(ms){
+  return botDelay(REDUCED ? Math.min(160,ms) : ms);
+}
+/* Normaliza uma sugestão salva/sincronizada (inclusive de versões
+   anteriores, sem os campos da sequência) para o formato atual. */
+function normalizeLastSuggestion(ls){
+  if(!ls || !G || !G.players[ls.suggesterIdx]) return ls || null;
+  if(!ls.order || ls.order.length!==3)
+    ls.order=refutationOrder(ls.suggesterIdx).map(function(p){ return p.idx; });
+  if(!Array.isArray(ls.passed)) ls.passed=[];
+  if(typeof ls.askPos!=="number"){
+    if(ls.refuterIdx!==null && ls.refuterIdx!==undefined)
+      ls.askPos=Math.max(0,ls.order.indexOf(ls.refuterIdx));
+    else ls.askPos=ls.order.length;
+    /* Versão antiga já sabia quem refutava: quem veio antes passou. */
+    ls.passed=ls.order.slice(0,ls.askPos);
+  }
+  if(!ls.stage)
+    ls.stage=(ls.refuterIdx!==null && ls.refuterIdx!==undefined) ? "choosing" : "none";
+  return ls;
+}
+function suggestionTrioText(ls){
+  return "<strong>"+esc(CARDS[ls.suspect].name)+"</strong>, com <strong>"+
+    esc(CARDS[ls.weapon].name)+"</strong>, em <strong>"+esc(CARDS[ls.room].name)+"</strong>";
+}
+function namesHTML(idxs){
+  return idxs.map(function(i){ return "<strong>"+esc(G.players[i].name)+"</strong>"; })
+    .join(" e ");
+}
+/* Resumo público da sequência (nunca diz qual carta foi mostrada). */
+function suggestionSummaryHTML(){
+  var ls=G && G.lastSuggestion;
+  if(!ls || !ls.order) return "";
+  var suggester=G.players[ls.suggesterIdx];
+  var passed=(ls.passed||[]).slice();
+  if(ls.stage==="none")
+    return "A pergunta deu a volta inteira na mesa ("+
+      ls.order.map(function(i){ return esc(G.players[i].name); }).join(" → ")+
+      ") e <strong>ninguém pôde refutar</strong> a sugestão de <strong>"+
+      esc(suggester.name)+"</strong>.";
+  if(ls.refuterIdx===null || ls.refuterIdx===undefined) return "";
+  var refuter=G.players[ls.refuterIdx];
+  var pos=ls.order.indexOf(ls.refuterIdx);
+  var notCalled=ls.order.slice(pos+1);
+  var html="";
+  if(passed.length)
+    html+=namesHTML(passed)+(passed.length>1 ? " não podiam" : " não podia")+
+      " refutar. ";
+  html+="<strong>"+esc(refuter.name)+"</strong>, a primeira pessoa na sequência com uma das cartas, "+
+    (ls.stage==="done" ? "refutou" : "vai refutar")+
+    " a sugestão de <strong>"+esc(suggester.name)+"</strong> em segredo.";
+  if(notCalled.length)
+    html+=" "+namesHTML(notCalled)+(notCalled.length>1 ? " não entram" : " não entra")+
+      " nesta sugestão.";
+  return html;
+}
+/* Faixa visível da ordem: quem sugeriu, a fila de resposta na ordem
+   da mesa, quem já passou, quem está respondendo e quem não entra. */
+function renderRefuteOrder(){
+  var box=$("refute-order");
+  if(!box) return;
+  var ls=(G && !G.over) ? normalizeLastSuggestion(G.lastSuggestion) : null;
+  if(!ls || !ls.order){ box.classList.add("hidden"); box.innerHTML=""; return; }
+  var suggester=G.players[ls.suggesterIdx];
+  function stepHTML(p,cls,note){
+    return '<span class="ro-step '+cls+'"><span class="pawn-dot" style="background:'+
+      p.color+'">'+esc(initials(p.name))+'</span>'+(p.idx+1)+'º '+esc(p.name)+
+      (note ? ' <span class="tag">'+note+'</span>' : '')+'</span>';
+  }
+  var steps=[stepHTML(suggester,"","sugeriu")];
+  ls.order.forEach(function(idx,pos){
+    var p=G.players[idx], cls="", note="";
+    if(ls.stage==="asking" && pos===ls.askPos){ cls="asking"; note="respondendo…"; }
+    else if(ls.stage==="passed" && pos===ls.askPos){ cls="passed"; note="não pode"; }
+    else if((ls.stage==="choosing" || ls.stage==="done") && idx===ls.refuterIdx){
+      cls="refuting"; note=(ls.stage==="done" ? "refutou" : "refutando…");
+    }
+    else if((ls.passed||[]).indexOf(idx)>=0){ cls="passed"; note="não pode"; }
+    else if((ls.stage==="choosing" || ls.stage==="done") &&
+            ls.refuterIdx!==null && ls.refuterIdx!==undefined &&
+            pos>ls.order.indexOf(ls.refuterIdx)){ cls="not-called"; note="não entra"; }
+    else if(ls.stage==="none"){ cls="passed"; note="não pode"; }
+    else note="aguardando";
+    if(p.eliminated) note+=(note ? " · " : "")+"fora, mas na sequência";
+    steps.push(stepHTML(p,cls,note));
+  });
+  var now;
+  if(ls.stage==="asking"){
+    var cur=G.players[ls.order[ls.askPos]];
+    now="Agora: perguntando a <strong>"+esc(cur.name)+"</strong> (posição "+(ls.askPos+1)+
+      " da sequência). Só ele(a) pode refutar neste momento — os outros aguardam a vez na sequência.";
+  } else if(ls.stage==="passed"){
+    var passer=G.players[ls.order[ls.askPos]];
+    var next=ls.order[ls.askPos+1];
+    now="<strong>"+esc(passer.name)+"</strong> não pode refutar."+
+      (next!==undefined
+        ? " A pergunta segue para <strong>"+esc(G.players[next].name)+"</strong>, o próximo na ordem."
+        : " Era o último da sequência.");
+  } else if(ls.stage==="none"){
+    now="A pergunta deu a volta inteira na mesa e <strong>ninguém pôde refutar</strong>.";
+  } else {
+    now=suggestionSummaryHTML();
+  }
+  box.innerHTML='<span class="ro-title">Ordem de refutação — um por vez, na ordem da mesa</span>'+
+    '<div class="ro-chain">'+steps.join('<span class="ro-arrow">→</span>')+'</div>'+
+    '<div class="ro-now">'+now+'</div>';
+  box.classList.remove("hidden");
+}
+/* Status público da sequência neste aparelho (anfitrião, solo e mesmo
+   aparelho; convidados veem o mesmo pelo snapshot sincronizado). */
+function showRefutationStatus(){
+  var ls=normalizeLastSuggestion(G.lastSuggestion);
+  if(!ls) return;
+  var suggester=G.players[ls.suggesterIdx];
+  var title, msg="<strong>"+esc(suggester.name)+"</strong> sugeriu "+
+    suggestionTrioText(ls)+". ";
+  if(ls.stage==="asking"){
+    var cur=G.players[ls.order[ls.askPos]];
+    title="Perguntando a "+cur.name;
+    msg+="Na ordem da mesa, é a vez de <strong>"+esc(cur.name)+"</strong> responder (posição "+
+      (ls.askPos+1)+" da sequência). Ninguém mais pode refutar agora.";
+  } else if(ls.stage==="passed"){
+    var passer=G.players[ls.order[ls.askPos]];
+    var next=ls.order[ls.askPos+1];
+    title=passer.name+" não pode refutar";
+    msg+="<strong>"+esc(passer.name)+"</strong> não tem nenhuma dessas cartas."+
+      (next!==undefined
+        ? " A pergunta segue para <strong>"+esc(G.players[next].name)+"</strong>, o próximo na ordem."
+        : "");
+  } else if(ls.stage==="none"){
+    title="Ninguém pôde refutar";
+    msg+="A pergunta percorreu a mesa inteira, um por um, e ninguém tinha essas cartas.";
+  } else {
+    var refuter=G.players[ls.refuterIdx];
+    title=refuter.name+" vai refutar";
+    msg+=suggestionSummaryHTML();
+  }
+  setStatus(title,"Refutação em sequência · Rodada "+G.round,msg);
+  setActions("");
+  renderPlayers();
+}
+function publishRefutationState(){
+  renderPlayers();
+  if(isHostOnline()) syncBroadcastNow();
+  queueAutosave();
+}
+
 /* Entrega a carta refutada só a quem sugeriu e marca só no caderno
    dele. Reusada ao restaurar uma sala interrompida no meio da refutação. */
 function deliverRefutation(suggester,refuter,cardId,done){
   /* Sugestão concluída: volta a "decide" para o turno poder seguir
      (acusar ou encerrar) também quando quem sugeriu é a IA. */
   G.phase="decide";
+  if(G.lastSuggestion){
+    G.lastSuggestion.stage="done";
+    G.lastSuggestion.refuterIdx=refuter.idx;
+  }
   /* O sugerente aprende a carta; o refutador registra o que já mostrou. */
   markKnown(suggester,cardId,"mostrada por "+refuter.name);
   if(!refuter.shownTo[suggester.idx]) refuter.shownTo[suggester.idx]={};
@@ -4098,16 +4298,20 @@ function deliverRefutation(suggester,refuter,cardId,done){
   addLog("<strong>"+esc(refuter.name)+"</strong> mostrou uma carta para <strong>"+esc(suggester.name)+"</strong>.");
   if(!refuter.isHuman && suggester.isHuman) maybeAiReaction("refuted-by-bot",suggester,refuter);
   if(!suggester.isHuman && refuter.isHuman) maybeAiReaction("bot-refuted",suggester,refuter);
+  publishRefutationState();
   if(isLocalHuman(suggester)){
     sndReveal();
     buzz("card");
     var reveal=function(){
       showModal('<h2>'+esc(refuter.name)+' refutou</h2>'+
+        '<p>'+suggestionSummaryHTML()+'</p>'+
         '<p>Em segredo, <strong>'+esc(refuter.name)+'</strong> mostrou esta carta para você. Ela não está no envelope — já risquei no seu caderno.</p>'+
         '<div class="reveal-card">'+cardHTML(cardId)+'</div>'+
         '<div class="modal-actions"><button type="button" class="primary-btn" id="ref-ok">Anotado, continuar</button></div>');
       $("ref-ok").addEventListener("click",function(){
-        closeModal(); renderNotebook();
+        closeModal();
+        if(G.mode==="local") G.viewIdx=suggester.idx;
+        renderHand(); renderNotebook();
         done({refuter:refuter,cardId:cardId});
       });
     };
@@ -4128,6 +4332,28 @@ function deliverRefutation(suggester,refuter,cardId,done){
   }
 }
 
+/* Texto que explica, para quem foi chamado, por que é a vez dele na
+   sequência — e que os seguintes não entram. */
+function refuteTurnExplanation(suggester,refuter){
+  var ls=G && normalizeLastSuggestion(G.lastSuggestion);
+  if(!ls || !ls.order)
+    return "É a sua vez na sequência de refutação.";
+  var pos=ls.order.indexOf(refuter.idx);
+  var before=ls.order.slice(0,pos);
+  var after=ls.order.slice(pos+1);
+  var html="A pergunta percorre a mesa um por um, na ordem dos turnos. ";
+  if(before.length)
+    html+=namesHTML(before)+(before.length>1 ? " já responderam" : " já respondeu")+
+      " e não "+(before.length>1 ? "podiam" : "podia")+" refutar. ";
+  html+="Agora é a sua vez (posição "+(pos+1)+" da sequência) — você é a primeira pessoa com uma das cartas, "+
+    "então só você refuta esta sugestão";
+  if(after.length)
+    html+="; "+namesHTML(after)+(after.length>1 ? " não entram nesta sugestão" : " não entra nesta sugestão");
+  html+=".";
+  if(refuter.eliminated)
+    html+=" Mesmo eliminado, você continua na sequência com suas cartas.";
+  return html;
+}
 
 /* Quem refuta neste aparelho escolhe a carta em segredo. No mesmo
    aparelho, mão e caderno ficam ocultos ao passar de um para outro. */
@@ -4139,9 +4365,10 @@ function askRefuteChoice(suggester,refuter,trio,done){
   var choose=function(){
     G.viewIdx=refuter.idx; renderHand(); renderNotebook();
     var modal=showModal(
-      '<h2>Você precisa refutar</h2>'+
+      '<h2>Sua vez de refutar</h2>'+
       '<p><strong>'+esc(suggester.name)+'</strong> sugeriu '+esc(CARDS[suspectId].name)+', com '+
       esc(CARDS[weaponId].name)+', em '+esc(CARDS[roomId].name)+'.</p>'+
+      '<p>'+refuteTurnExplanation(suggester,refuter)+'</p>'+
       '<p>Você tem '+(refuterCards.length>1?"estas cartas":"esta carta")+' da sugestão. Escolha qual mostrar — só <strong>'+
       esc(suggester.name)+'</strong> vai ver.</p>'+
       '<div class="pick-grid" style="margin-top:8px">'+
@@ -4165,101 +4392,248 @@ function askRefuteChoice(suggester,refuter,trio,done){
   if(G.mode==="local" && suggester.idx!==refuter.idx){
     G.viewIdx=null; renderHand(); renderNotebook();
     showModal('<h2>Passe o aparelho</h2>'+
-      '<p><strong>'+esc(refuter.name)+'</strong> tem uma carta para mostrar em segredo. Entregue o aparelho para ele(a).</p>'+
+      '<p>Na sequência, chegou a vez de <strong>'+esc(refuter.name)+'</strong> refutar em segredo. '+
+      'Entregue o aparelho para ele(a) — ninguém mais responde a esta sugestão.</p>'+
       '<div class="modal-actions"><button type="button" class="primary-btn" id="pass-ok">Sou '+esc(refuter.name)+'</button></div>');
     $("pass-ok").addEventListener("click",choose);
   } else choose();
 }
 
-/* Executa a sugestão; chama done({refuter, cardId|null}) ao terminar,
-   pausando para escolhas humanas de refutação quando necessário. */
+/* Pedido de refutação online: só o jogador da vez na sequência recebe,
+   com tempo limite. Se ele demorar demais (ou cair), uma carta dele é
+   mostrada automaticamente para a partida não travar — e o modal dele
+   é fechado por mensagem, para não clicar depois da hora. */
+function autoRefuteCard(suggester,refuter,trio){
+  var cards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
+  if(!cards.length) return null;
+  var shown=refuter.shownTo[suggester.idx]||{};
+  var preferred=cards.filter(function(id){ return shown[id]; });
+  return preferred.length ? preferred[0] : cards[0];
+}
+function clearPendingRefutes(){
+  Object.keys(NET.pendingRefute||{}).forEach(function(seat){
+    var pend=NET.pendingRefute[seat];
+    if(pend && pend.timer) clearTimeout(pend.timer);
+  });
+  NET.pendingRefute={};
+  NET.refuteGraceSeat=null;
+}
+function settlePendingRefute(seat,cardId){
+  var pend=NET.pendingRefute[seat];
+  if(!pend) return false;
+  delete NET.pendingRefute[seat];
+  if(pend.timer) clearTimeout(pend.timer);
+  pend.deliver(cardId);
+  return true;
+}
+function armRefuteTimeout(seat){
+  var pend=NET.pendingRefute[seat];
+  if(!pend) return;
+  if(pend.timer) clearTimeout(pend.timer);
+  pend.deadline=Date.now()+REFUTE_TIMEOUT_MS;
+  pend.timer=setTimeout(function(){
+    var cur=NET.pendingRefute[seat];
+    if(cur!==pend || !G || G.over) return;
+    var cardId=autoRefuteCard(cur.suggester,cur.refuter,cur.trio);
+    if(!cardId){ delete NET.pendingRefute[seat]; return; }
+    addLog("<strong>"+esc(cur.refuter.name)+"</strong> demorou para escolher e uma carta dele(a) "+
+      "foi mostrada automaticamente para <strong>"+esc(cur.suggester.name)+"</strong>, para a partida não travar.");
+    sendToGuest(seat,{type:"refute-timeout",suggesterName:cur.suggester.name});
+    settlePendingRefute(seat,cardId);
+  },REFUTE_TIMEOUT_MS);
+}
+function sendRefuteRequest(suggester,refuter,trio){
+  var ls=normalizeLastSuggestion(G.lastSuggestion);
+  sendToGuest(refuter.idx,{type:"refute-request",suggesterName:suggester.name,
+    suggesterIdx:suggester.idx,
+    suspect:trio[0],weapon:trio[1],room:trio[2],
+    cards:refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; }),
+    order:ls ? ls.order.slice() : refutationOrder(suggester.idx).map(function(p){ return p.idx; }),
+    passed:ls ? (ls.passed||[]).slice() : [],
+    names:G.players.map(function(p){ return p.name; }),
+    eliminated:!!refuter.eliminated,
+    timeoutMs:REFUTE_TIMEOUT_MS});
+}
+
+/* Ninguém na sequência tinha carta: anuncia e devolve a vez a quem sugeriu. */
+function finishNoRefutation(suggester,trio,done,announce){
+  var ls=G.lastSuggestion;
+  ls.stage="none"; ls.refuterIdx=null; ls.askPos=ls.order.length;
+  G.phase="decide";
+  if(announce){
+    addLog("Ninguém pôde refutar a sugestão de <strong>"+esc(suggester.name)+"</strong>.");
+    maybeAiReaction(suggester.isHuman ? "no-refute-human" : "no-refute-bot", suggester, null);
+  }
+  publishRefutationState();
+  if(isLocalHuman(suggester)){
+    sndNoRefute();
+    showModal('<h2>Ninguém refutou</h2>'+
+      '<p>A pergunta percorreu a mesa um por um, nesta ordem: '+
+      ls.order.map(function(i){ return esc(G.players[i].name); }).join(" → ")+
+      ' — e nenhum deles tinha <strong>'+esc(CARDS[trio[0]].name)+'</strong>, <strong>'+esc(CARDS[trio[1]].name)+
+      '</strong> ou <strong>'+esc(CARDS[trio[2]].name)+'</strong> na mão.</p>'+
+      '<p>Se essas cartas também não estão na sua mão, elas só podem estar no envelope…</p>'+
+      '<div class="modal-actions"><button type="button" class="primary-btn" id="noref-ok">Entendido</button></div>');
+    $("noref-ok").addEventListener("click",function(){
+      closeModal();
+      if(G.mode==="local"){ G.viewIdx=suggester.idx; renderHand(); renderNotebook(); }
+      done({refuter:null,cardId:null});
+    });
+  } else {
+    sndNoRefute();
+    if(isRemoteHuman(suggester))
+      sendToGuest(suggester.idx,{type:"no-refute",suspect:trio[0],weapon:trio[1],room:trio[2],
+        order:ls.order.slice(),
+        names:G.players.map(function(p){ return p.name; })});
+    done({refuter:null,cardId:null});
+  }
+}
+
+/* Percorre a sequência a partir de ls.askPos. É a única porta de
+   entrada da refutação: sugestão nova, retomada após recarregar e
+   sala restaurada passam por aqui, sempre um por vez. */
+function continueRefutation(suggester,trio,done){
+  var ls=normalizeLastSuggestion(G.lastSuggestion);
+  var gameId=G.id;
+  function alive(){
+    return !!(G && !G.over && G.id===gameId && G.lastSuggestion===ls &&
+              G.phase==="suggesting");
+  }
+  if(ls.stage==="done"){
+    G.phase="decide";
+    done({refuter:G.players[ls.refuterIdx],cardId:null});
+    return;
+  }
+  if(ls.stage==="none"){ finishNoRefutation(suggester,trio,done,false); return; }
+  if(ls.stage==="passed"){ ls.askPos++; ls.stage="asking"; }
+  if(ls.stage==="choosing" && ls.refuterIdx!==null && ls.refuterIdx!==undefined){
+    askChosenRefuter(suggester,G.players[ls.refuterIdx],trio,done,alive);
+    return;
+  }
+  askNextInSequence();
+
+  function askNextInSequence(){
+    if(!alive()) return;
+    /* Segurança: quem já passou não é perguntado de novo. */
+    while(ls.askPos<ls.order.length &&
+          (ls.passed||[]).indexOf(ls.order[ls.askPos])>=0) ls.askPos++;
+    if(ls.askPos>=ls.order.length){
+      finishNoRefutation(suggester,trio,done,true);
+      return;
+    }
+    var candidate=G.players[ls.order[ls.askPos]];
+    ls.stage="asking"; ls.refuterIdx=null;
+    showRefutationStatus();
+    publishRefutationState();
+    refuteDelay(REFUTE_ASK_MS).then(function(){
+      if(!alive()) return;
+      var cards=candidate.hand.filter(function(id){ return trio.indexOf(id)>=0; });
+      if(!cards.length){
+        /* Passa automaticamente, com anúncio público e sem revelar nada. */
+        ls.passed.push(candidate.idx);
+        ls.stage="passed";
+        addLog("<strong>"+esc(candidate.name)+"</strong> não pode refutar a sugestão de <strong>"+
+          esc(suggester.name)+"</strong>.");
+        showRefutationStatus();
+        publishRefutationState();
+        refuteDelay(REFUTE_PASS_MS).then(function(){
+          if(!alive()) return;
+          ls.askPos++; ls.stage="asking";
+          askNextInSequence();
+        });
+        return;
+      }
+      /* Primeiro na ordem com carta: é o único chamado. Os seguintes
+         não recebem pedido nenhum nesta sugestão. */
+      ls.stage="choosing"; ls.refuterIdx=candidate.idx;
+      var notCalled=ls.order.slice(ls.askPos+1);
+      addLog("<strong>"+esc(candidate.name)+"</strong> é a primeira pessoa na sequência com uma das cartas e vai refutar em segredo."+
+        (notCalled.length
+          ? " "+namesHTML(notCalled)+(notCalled.length>1 ? " não entram" : " não entra")+" nesta sugestão."
+          : ""));
+      /* Quem assistiu só sabe o público: a sugestão, quem passou e quem
+         refutou. Nenhuma marca automática nasce da carta mostrada a
+         outro jogador — a dedução oculta é só da IA. */
+      if(!ls.constraintsRecorded){
+        ls.constraintsRecorded=true;
+        G.players.forEach(function(obs){
+          if(!obs.isHuman && obs.idx!==suggester.idx && obs.idx!==candidate.idx){
+            obs.constraints.push({player:candidate.idx,cards:trio.slice()});
+            deduce(obs);
+          }
+        });
+      }
+      showRefutationStatus();
+      publishRefutationState();
+      askChosenRefuter(suggester,candidate,trio,done,alive);
+    });
+  }
+}
+
+/* Só o jogador escolhido pela sequência é chamado a mostrar a carta:
+   neste aparelho, no aparelho dele (online, com tempo limite) ou pela
+   IA quando ele é IA ou está desconectado. */
+function askChosenRefuter(suggester,refuter,trio,done,alive){
+  alive = alive || function(){ return !!(G && !G.over && G.phase==="suggesting"); };
+  if(NET.refuteGraceSeat!==refuter.idx) NET.refuteGraceSeat=null;
+  showRefutationStatus();
+  publishRefutationState();
+  function deliver(cardId){ deliverRefutation(suggester,refuter,cardId,done); }
+  if(isLocalHuman(refuter)){
+    askRefuteChoice(suggester,refuter,trio,done);
+  } else if(isRemoteHuman(refuter)){
+    NET.pendingRefute[refuter.idx]={trio:trio, deliver:deliver,
+      refuter:refuter, suggester:suggester, timer:null};
+    sendRefuteRequest(suggester,refuter,trio);
+    armRefuteTimeout(refuter.idx);
+    showRefutationStatus();
+    publishRefutationState();
+  } else if(isHostOnline() && refuter.isHuman && refuter.idx!==NET.myIdx &&
+            NET.refuteGraceSeat===refuter.idx){
+    /* Sala restaurada no meio da escolha: o convidado ainda vai
+       reconectar. Espera com tempo limite; se não voltar, a carta é
+       mostrada automaticamente e a partida destrava. */
+    NET.refuteGraceSeat=null;
+    NET.pendingRefute[refuter.idx]={trio:trio, deliver:deliver,
+      refuter:refuter, suggester:suggester, timer:null};
+    armRefuteTimeout(refuter.idx);
+    showRefutationStatus();
+    publishRefutationState();
+  } else {
+    /* IA (ou jogador desconectado) refuta: prefere carta já mostrada a
+       esse sugerente, após uma breve pausa para a sequência ser vista. */
+    refuteDelay(REDUCED ? 160 : 520).then(function(){
+      if(!alive()) return;
+      var cardId=autoRefuteCard(suggester,refuter,trio);
+      if(!cardId){ G.phase="decide"; done({refuter:null,cardId:null}); return; }
+      deliver(cardId);
+    });
+  }
+}
+
+/* Executa a sugestão; chama done({refuter, cardId|null}) ao terminar.
+   A refutação segue a ordem da mesa, um por vez (continueRefutation). */
 function doSuggestion(suggester,suspectId,weaponId,roomId,done){
   sndSuggest();
   G.suggested=true;
   G.phase="suggesting";
   G.lastSuggestion={suggesterIdx:suggester.idx, suspect:suspectId, weapon:weaponId,
-    room:roomId, refuterIdx:null};
-  if(isLocalHuman(suggester)){
-    setStatus("Sugestão feita","Rodada "+G.round,
-      "Você sugeriu <strong>"+esc(CARDS[suspectId].name)+"</strong>, com <strong>"+
-      esc(CARDS[weaponId].name)+"</strong>, em <strong>"+esc(CARDS[roomId].name)+
-      "</strong>. Aguardando quem pode refutar…");
-    setActions("");
-  }
+    room:roomId, refuterIdx:null,
+    order:refutationOrder(suggester.idx).map(function(p){ return p.idx; }),
+    askPos:0, passed:[], stage:"asking", constraintsRecorded:false};
   suggester.lastSuggestRoom=roomId;
   suggester.pulled=false;
   G.suspectAt[suspectId]=roomId;
   var trio=[suspectId,weaponId,roomId];
   addLog("<strong>"+esc(suggester.name)+"</strong> sugeriu: <strong>"+esc(CARDS[suspectId].name)+"</strong>, com <strong>"+
     esc(CARDS[weaponId].name)+"</strong>, em <strong>"+esc(CARDS[roomId].name)+"</strong>.", true);
+  addLog("Refutação em sequência, um por vez nesta ordem: "+
+    G.lastSuggestion.order.map(function(i){ return "<strong>"+esc(G.players[i].name)+"</strong>"; }).join(" → ")+
+    ". O primeiro com uma das cartas refuta; os seguintes não entram.");
   renderBoard();
-
-  /* Ordem de refutação inclui eliminados: quem caiu continua
-     mostrando cartas, como no jogo clássico. */
-  var order=[];
-  for(var i=1;i<4;i++) order.push(G.players[(suggester.idx+i)%4]);
-  var refuter=null, passers=[];
-  for(var j=0;j<order.length;j++){
-    var has=order[j].hand.filter(function(id){ return trio.indexOf(id)>=0; });
-    if(has.length){ refuter=order[j]; break; }
-    passers.push(order[j]);
-  }
-  G.lastSuggestion.refuterIdx = refuter ? refuter.idx : null;
-  if(passers.length){
-    addLog(passers.map(function(x){ return "<strong>"+esc(x.name)+"</strong>"; }).join(" e ")+
-      (passers.length>1 ? " não tinham" : " não tinha")+" nenhuma dessas cartas.");
-  }
-  /* Quem assistiu só sabe o público: a sugestão e quem refutou (o
-     registro mostra isso). Nenhuma marca automática nasce da carta
-     mostrada a outro jogador — a dedução oculta é só da IA. */
-  G.players.forEach(function(obs){
-    if(refuter && !obs.isHuman && obs.idx!==suggester.idx && obs.idx!==refuter.idx){
-      obs.constraints.push({player:refuter.idx,cards:trio.slice()});
-      deduce(obs);
-    }
-  });
-
-  if(!refuter){
-    addLog("Ninguém pôde refutar a sugestão de <strong>"+esc(suggester.name)+"</strong>.");
-    maybeAiReaction(suggester.isHuman ? "no-refute-human" : "no-refute-bot", suggester, null);
-    if(isLocalHuman(suggester)){
-      showModal('<h2>Ninguém refutou</h2>'+
-        '<p>Nenhum detetive tinha <strong>'+esc(CARDS[suspectId].name)+'</strong>, <strong>'+esc(CARDS[weaponId].name)+
-        '</strong> ou <strong>'+esc(CARDS[roomId].name)+'</strong> na mão.</p>'+
-        '<p>Se essas cartas também não estão na sua mão, elas só podem estar no envelope…</p>'+
-        '<div class="modal-actions"><button type="button" class="primary-btn" id="noref-ok">Entendido</button></div>');
-      $("noref-ok").addEventListener("click",function(){ closeModal(); G.phase="decide"; done({refuter:null,cardId:null}); });
-    } else {
-      sndNoRefute();
-      G.phase="decide";
-      if(isRemoteHuman(suggester))
-        sendToGuest(suggester.idx,{type:"no-refute",suspect:suspectId,weapon:weaponId,room:roomId});
-      done({refuter:null,cardId:null});
-    }
-    return;
-  }
-
-  var refuterCards=refuter.hand.filter(function(id){ return trio.indexOf(id)>=0; });
-  function deliver(cardId){ deliverRefutation(suggester,refuter,cardId,done); }
-
-  if(isLocalHuman(refuter)){
-    askRefuteChoice(suggester,refuter,trio,done);
-  } else if(isRemoteHuman(refuter)){
-    NET.pendingRefute[refuter.idx]={trio:trio, deliver:deliver, refuter:refuter};
-    sendToGuest(refuter.idx,{type:"refute-request",suggesterName:suggester.name,
-      suggesterIdx:suggester.idx,
-      suspect:suspectId,weapon:weaponId,room:roomId,cards:refuterCards});
-    setStatus(refuter.name+" vai refutar","Online · Rodada "+G.round,
-      "<strong>"+esc(refuter.name)+"</strong> tem uma das cartas e está escolhendo qual mostrar "+
-      "em segredo para <strong>"+esc(suggester.name)+"</strong>.");
-    syncBroadcastNow();
-  } else {
-    /* IA (ou jogador offline) refuta: prefere carta já mostrada a esse sugerente. */
-    var shown=refuter.shownTo[suggester.idx]||{};
-    var preferred=refuterCards.filter(function(id){ return shown[id]; });
-    var cardId=preferred.length?preferred[0]:pick(refuterCards,G.rng);
-    deliver(cardId);
-  }
+  showRefutationStatus();
+  publishRefutationState();
+  continueRefutation(suggester,trio,done);
 }
 
 /* ================= Acusação final ================= */
@@ -4453,7 +4827,7 @@ function playAgainNewCase(){
 function hostRematch(){
   if(NET.role!=="host" || !G || !G.over) { backToSetup(); return; }
   NET.started=false;
-  NET.pendingRefute={};
+  clearPendingRefutes();
   hostStartOnlineGame();
 }
 function backToSetup(){
@@ -4616,8 +4990,15 @@ function openRules(){
     '2 são pistas públicas e cada detetive recebeu 4.</p>'+
     '<ul class="rules-list">'+
     '<li><strong>Na sua vez:</strong> role o dado e toque num cômodo ou corredor destacado para caminhar.</li>'+
-    '<li><strong>Sugestão:</strong> ao entrar num cômodo, sugira um suspeito e uma arma. O suspeito é trazido para lá. '+
-    'O próximo detetive (na ordem) que tiver uma das três cartas é obrigado a mostrar uma delas só para você.</li>'+
+    '<li><strong>Sugestão e refutação em sequência:</strong> ao entrar num cômodo, sugira um suspeito e uma arma. O suspeito é trazido para lá. '+
+    'Aí a pergunta percorre os outros detetives <strong>um por vez, na ordem dos turnos</strong> (1º → 2º → 3º → 4º → volta ao 1º), '+
+    'começando pelo jogador seguinte a quem sugeriu e parando antes de voltar a ele. Quem não tiver nenhuma das três cartas passa automaticamente '+
+    '(o jogo anuncia “Fulano não pode refutar”, sem revelar carta nenhuma). O <strong>primeiro</strong> nessa ordem que tiver alguma das cartas é o '+
+    '<strong>único</strong> chamado a mostrar uma delas, em segredo, só para quem sugeriu — quem vem depois dele nem entra nessa sugestão, '+
+    'mesmo que também tenha uma carta. Não é corrida de quem clica primeiro, nem todos ao mesmo tempo: a faixa sobre o tabuleiro mostra a fila, '+
+    'quem já passou, quem está respondendo e quem não entra. Se a pergunta der a volta inteira e ninguém tiver, o jogo anuncia que ninguém pôde refutar. '+
+    'Quem foi eliminado continua na sequência com suas cartas. No online, só o jogador da vez na sequência recebe o pedido no aparelho dele, '+
+    'com tempo limite de 30 segundos: se ele demorar, desconectar ou não voltar, uma carta dele é mostrada automaticamente para a partida não travar.</li>'+
     '<li><strong>Caderno individual:</strong> cada detetive tem o seu, e ninguém vê o dos outros. '+
     'Só são riscadas automaticamente as cartas da sua mão, as pistas públicas e as cartas mostradas para você. '+
     'Quando outro jogador recebe uma refutação, nada é marcado no seu caderno: você deduz sozinho e anota tocando nas linhas (?, ✕, !).</li>'+
@@ -4697,6 +5078,8 @@ function ensurePeerLib(){
 }
 function teardownNet(){
   if(NET.joinTimer) clearTimeout(NET.joinTimer);
+  clearPendingRefutes();
+  if(typeof stopGuestRefuteCountdown==="function") stopGuestRefuteCountdown();
   Object.keys(NET.conns).forEach(function(k){
     try{ NET.conns[k].close(); }catch(e){}
   });
@@ -4734,12 +5117,10 @@ function sendGuestReconnect(p){
     sendToGuest(p.idx,{type:"known-cards",cards:knownCards});
   var pend=NET.pendingRefute[p.idx];
   if(pend && G.phase==="suggesting"){
-    var suggester=G.players[G.lastSuggestion.suggesterIdx];
-    sendToGuest(p.idx,{type:"refute-request",
-      suggesterName:suggester ? suggester.name : "",
-      suggesterIdx:suggester ? suggester.idx : null,
-      suspect:pend.trio[0], weapon:pend.trio[1], room:pend.trio[2],
-      cards:p.hand.filter(function(id){ return pend.trio.indexOf(id)>=0; })});
+    /* Ele continua sendo o único chamado na sequência: o pedido é
+       reenviado só para ele, com o tempo limite recomeçando. */
+    sendRefuteRequest(pend.suggester,pend.refuter,pend.trio);
+    armRefuteTimeout(p.idx);
   }
 }
 function guestAct(msg){
@@ -5354,9 +5735,18 @@ function hostOnGuestClose(seat,conn){
   renderPlayers();
   var pend=NET.pendingRefute[seat];
   if(pend){
-    delete NET.pendingRefute[seat];
-    var cards=p.hand.filter(function(id){ return pend.trio.indexOf(id)>=0; });
-    if(cards.length) pend.deliver(cards[0]);
+    /* Caiu bem na vez dele na sequência: uma carta dele é mostrada
+       automaticamente, sem chamar o próximo da fila. */
+    var cardId=autoRefuteCard(pend.suggester,pend.refuter,pend.trio);
+    if(cardId){
+      addLog("Como <strong>"+esc(p.name)+"</strong> desconectou na vez dele(a) de refutar, "+
+        "uma carta dele(a) foi mostrada automaticamente para <strong>"+
+        esc(pend.suggester.name)+"</strong>.");
+      settlePendingRefute(seat,cardId);
+    } else {
+      if(pend.timer) clearTimeout(pend.timer);
+      delete NET.pendingRefute[seat];
+    }
   }
   syncBroadcastNow();
   maybeBotTakeover(p);
@@ -5435,12 +5825,16 @@ function hostHandleAction(seat,msg){
   }
 }
 function hostHandleRefuteChoice(seat,msg){
+  /* Só vale a resposta de quem está na vez da sequência: qualquer
+     outro aparelho (ou resposta atrasada, após o tempo limite) é
+     ignorado pelo anfitrião. */
   var pend=NET.pendingRefute[seat];
-  if(!pend || !G) return;
+  if(!pend || !G || G.over || G.phase!=="suggesting") return;
+  var ls=normalizeLastSuggestion(G.lastSuggestion);
+  if(!ls || ls.stage!=="choosing" || ls.refuterIdx!==seat) return;
   var p=G.players[seat];
   if(pend.trio.indexOf(msg.cardId)<0 || p.hand.indexOf(msg.cardId)<0) return;
-  delete NET.pendingRefute[seat];
-  pend.deliver(msg.cardId);
+  settlePendingRefute(seat,msg.cardId);
 }
 
 /* ---------- sala: entrar (convidado) ---------- */
@@ -5525,6 +5919,31 @@ function guestOnHostClose(){
     });
   }
 }
+/* Contagem regressiva do pedido de refutação neste aparelho. */
+var guestRefuteTimer=null, guestRefuteOpen=false;
+function stopGuestRefuteCountdown(){
+  if(guestRefuteTimer){ clearInterval(guestRefuteTimer); guestRefuteTimer=null; }
+  guestRefuteOpen=false;
+}
+function guestRefuteExplanation(msg){
+  var order=msg.order||[], names=msg.names||[];
+  var pos=order.indexOf(NET.myIdx);
+  if(pos<0) return "É a sua vez na sequência de refutação — só você responde a esta sugestão.";
+  function nm(i){ return "<strong>"+esc(names[i]||("Detetive "+(i+1)))+"</strong>"; }
+  var before=order.slice(0,pos), after=order.slice(pos+1);
+  var html="A pergunta percorre a mesa um por um, na ordem dos turnos. ";
+  if(before.length)
+    html+=before.map(nm).join(" e ")+(before.length>1 ? " já responderam" : " já respondeu")+
+      " e não "+(before.length>1 ? "podiam" : "podia")+" refutar. ";
+  html+="Agora é a sua vez (posição "+(pos+1)+" da sequência) — você é a primeira pessoa com uma das cartas, "+
+    "então só você refuta esta sugestão";
+  if(after.length)
+    html+="; "+after.map(nm).join(" e ")+(after.length>1 ? " não entram nesta sugestão" : " não entra nesta sugestão");
+  html+=".";
+  if(msg.eliminated)
+    html+=" Mesmo eliminado, você continua na sequência com suas cartas.";
+  return html;
+}
 function guestOnMessage(msg,source){
   if(!msg || !msg.type || NET.role!=="guest") return;
   if((msg.type==="welcome"||msg.type==="lobby"||msg.type==="game-start") &&
@@ -5585,8 +6004,10 @@ function guestOnMessage(msg,source){
     markKnown(me2,msg.cardId,"mostrada por "+msg.refuterName);
     sndReveal();
     buzz("card");
+    var summary=suggestionSummaryHTML();
     showModal(
       '<h2>'+esc(msg.refuterName)+' refutou</h2>'+
+      (summary ? '<p>'+summary+'</p>' : '')+
       '<p>Em segredo, <strong>'+esc(msg.refuterName)+'</strong> mostrou esta carta para você. '+
       'Ela não está no envelope — já risquei no seu caderno.</p>'+
       '<div class="reveal-card">'+cardHTML(msg.cardId)+'</div>'+
@@ -5597,24 +6018,45 @@ function guestOnMessage(msg,source){
     });
   } else if(msg.type==="no-refute" && G){
     sndNoRefute();
+    var orderNames=(msg.order||[]).map(function(i){
+      return esc((msg.names||[])[i]||("Detetive "+(i+1))); }).join(" → ");
     showModal(
       '<h2>Ninguém refutou</h2>'+
-      '<p>Nenhum detetive tinha <strong>'+esc(CARDS[msg.suspect].name)+'</strong>, <strong>'+
-      esc(CARDS[msg.weapon].name)+'</strong> ou <strong>'+esc(CARDS[msg.room].name)+'</strong> na mão.</p>'+
+      (orderNames
+        ? '<p>A pergunta percorreu a mesa um por um, nesta ordem: '+orderNames+
+          ' — e nenhum deles tinha <strong>'+esc(CARDS[msg.suspect].name)+'</strong>, <strong>'+
+          esc(CARDS[msg.weapon].name)+'</strong> ou <strong>'+esc(CARDS[msg.room].name)+'</strong> na mão.</p>'
+        : '<p>Nenhum detetive tinha <strong>'+esc(CARDS[msg.suspect].name)+'</strong>, <strong>'+
+          esc(CARDS[msg.weapon].name)+'</strong> ou <strong>'+esc(CARDS[msg.room].name)+'</strong> na mão.</p>')+
       '<p>Se essas cartas também não estão na sua mão, elas só podem estar no envelope…</p>'+
       '<div class="modal-actions"><button type="button" class="primary-btn" id="guest-noref-ok">Entendido</button></div>'
     );
     $("guest-noref-ok").addEventListener("click",closeModal);
+  } else if(msg.type==="refute-timeout" && G){
+    /* O tempo acabou e uma carta minha já foi mostrada automaticamente:
+       fecha o pedido para eu não responder fora da vez. */
+    if(guestRefuteOpen){
+      stopGuestRefuteCountdown();
+      closeModal();
+      toast("O tempo acabou: uma carta sua foi mostrada automaticamente para "+
+        (msg.suggesterName||"quem sugeriu")+", para a partida não travar.");
+    }
   } else if(msg.type==="refute-request" && G){
     sndCard();
     buzz("refute");
+    stopGuestRefuteCountdown();
+    guestRefuteOpen=true;
     var cards=msg.cards||[];
+    var timeoutSec=Math.max(1,Math.round((msg.timeoutMs||30000)/1000));
     var modal=showModal(
-      '<h2>Você precisa refutar</h2>'+
+      '<h2>Sua vez de refutar</h2>'+
       '<p><strong>'+esc(msg.suggesterName)+'</strong> sugeriu '+esc(CARDS[msg.suspect].name)+', com '+
       esc(CARDS[msg.weapon].name)+', em '+esc(CARDS[msg.room].name)+'.</p>'+
+      '<p>'+guestRefuteExplanation(msg)+'</p>'+
       '<p>Você tem '+(cards.length>1?"estas cartas":"esta carta")+' da sugestão. Escolha qual mostrar — só <strong>'+
       esc(msg.suggesterName)+'</strong> vai ver.</p>'+
+      '<p class="hint">Tempo para escolher: <strong id="refute-countdown">'+timeoutSec+'</strong>s. '+
+      'Se acabar, uma carta sua é mostrada automaticamente para a partida não travar.</p>'+
       '<div class="pick-grid" style="margin-top:8px">'+
         cards.map(function(id){
           return '<button type="button" class="pick-btn" data-show="'+id+'">'+
@@ -5622,8 +6064,17 @@ function guestOnMessage(msg,source){
         }).join("")+
       '</div>'
     );
+    var left=timeoutSec;
+    guestRefuteTimer=setInterval(function(){
+      left--;
+      var el=$("refute-countdown");
+      if(el) el.textContent=Math.max(0,left);
+      if(left<=0) stopGuestRefuteCountdown();
+    },1000);
     modal.querySelectorAll("[data-show]").forEach(function(btn){
       btn.addEventListener("click",function(){
+        if(!guestRefuteOpen) return;
+        stopGuestRefuteCountdown();
         var cardId=btn.getAttribute("data-show");
         closeModal();
         var meRef=G.players[NET.myIdx];
@@ -5738,7 +6189,9 @@ function applySnapshot(s){
     pos:G.players.map(function(p){ return p.pos; }),
     elim:G.players.map(function(p){ return p.eliminated; }),
     sug:G.lastSuggestion ? [G.lastSuggestion.suggesterIdx,G.lastSuggestion.suspect,
-      G.lastSuggestion.weapon,G.lastSuggestion.room].join("|") : null
+      G.lastSuggestion.weapon,G.lastSuggestion.room].join("|") : null,
+    seq:G.lastSuggestion ? [G.lastSuggestion.stage,G.lastSuggestion.askPos,
+      (G.lastSuggestion.passed||[]).join(",")].join("|") : null
   };
   s.players.forEach(function(sp){
     var p=G.players[sp.idx];
@@ -5750,7 +6203,8 @@ function applySnapshot(s){
   G.code=s.code; if(s.caseId) G.caseId=s.caseId;
   G.current=s.current; G.round=s.round; G.phase=s.phase;
   G.dice=s.dice; G.suggested=s.suggested; G.turnStartNode=s.turnStartNode;
-  G.lastSuggestion=s.lastSuggestion; G.suspectAt=s.suspectAt||{};
+  G.lastSuggestion=normalizeLastSuggestion(s.lastSuggestion);
+  G.suspectAt=s.suspectAt||{};
   G.publicCards=s.publicCards||G.publicCards; G.log=s.log||[];
   G.elapsed=s.elapsed||0;
   G.startedAt=Date.now()-G.elapsed*1000;
@@ -5791,6 +6245,10 @@ function applySnapshot(s){
       var sugKey=s.lastSuggestion ? [s.lastSuggestion.suggesterIdx,s.lastSuggestion.suspect,
         s.lastSuggestion.weapon,s.lastSuggestion.room].join("|") : null;
       if(sugKey && sugKey!==prevSnd.sug) sndSuggest();
+      else if(s.phase==="suggesting" && s.lastSuggestion &&
+              [s.lastSuggestion.stage,s.lastSuggestion.askPos,
+               (s.lastSuggestion.passed||[]).join(",")].join("|")!==prevSnd.seq)
+        sndTick(); /* a pergunta andou um passo na sequência */
       if(prevSnd.phase==="suggesting" && s.phase==="decide" && s.lastSuggestion &&
          s.lastSuggestion.suggesterIdx!==meIdx &&
          s.lastSuggestion.refuterIdx!==meIdx){
@@ -5866,9 +6324,10 @@ function renderGuestTurn(){
     var canSug=canSuggestHere(me) && !G.suggested;
     var msg;
     if(G.suggested)
-      msg="Sugestão feita. Se já sabe a verdade, acuse agora; senão, encerre o turno e continue investigando.";
+      msg=(suggestionSummaryHTML() || "Sugestão feita.")+
+        " Se já sabe a verdade, acuse agora; senão, encerre o turno e continue investigando.";
     else if(room2 && canSug)
-      msg="Você entrou em <strong>"+esc(room2.name)+"</strong>. Faça uma sugestão para obrigar alguém a lhe mostrar uma carta.";
+      msg="Você entrou em <strong>"+esc(room2.name)+"</strong>. Faça uma sugestão: a pergunta percorre a mesa um por um, na ordem dos turnos, até o primeiro que tiver uma das cartas mostrar uma só para você.";
     else if(room2)
       msg="Você está em <strong>"+esc(room2.name)+"</strong>, mas já sugeriu daqui. Circule pela mansão antes de sugerir de novo.";
     else
@@ -5883,18 +6342,19 @@ function renderGuestTurn(){
     if(canSug) $("g-suggest-btn").addEventListener("click",function(){ openSuggestion(me); });
     $("g-accuse-btn3").addEventListener("click",function(){ openAccusation(me); });
     $("g-end-btn").addEventListener("click",function(){ guestAct({action:"end"}); });
+  } else if(G.phase==="suggesting" && G.lastSuggestion){
+    /* Mesma sequência que o anfitrião controla: perguntando a um por
+       vez, na ordem da mesa. Só quem está na vez recebe o pedido. */
+    normalizeLastSuggestion(G.lastSuggestion);
+    showRefutationStatus();
+    if(me.eliminated){
+      var el=$("status-msg");
+      if(el) el.innerHTML+=" Você está fora da disputa, mas continua na sequência com suas cartas.";
+    }
   } else {
     var what;
-    if(G.phase==="suggesting" && G.lastSuggestion){
-      var sug=G.players[G.lastSuggestion.suggesterIdx];
-      what="<strong>"+esc(sug.name)+"</strong> sugeriu <strong>"+esc(CARDS[G.lastSuggestion.suspect].name)+
-        "</strong>, com <strong>"+esc(CARDS[G.lastSuggestion.weapon].name)+"</strong>, em <strong>"+
-        esc(CARDS[G.lastSuggestion.room].name)+"</strong>. "+
-        (G.lastSuggestion.refuterIdx!==null && G.lastSuggestion.refuterIdx!==undefined
-          ? "<strong>"+esc(G.players[G.lastSuggestion.refuterIdx].name)+"</strong> vai refutar em segredo."
-          : "Ninguém pôde refutar.");
-    } else if(me.eliminated){
-      what="Você foi eliminado, mas os outros continuam investigando. Você segue mostrando cartas quando fizerem sugestões — e pode usar caderno, conversa e reações enquanto assiste.";
+    if(me.eliminated){
+      what="Você foi eliminado, mas os outros continuam investigando. Você segue na sequência de refutação, mostrando cartas quando chegar a sua vez de responder — e pode usar caderno, conversa e reações enquanto assiste.";
     } else if(!cur.connected && cur.isHuman){
       what="<strong>"+esc(cur.name)+"</strong> desconectou; a IA está jogando no lugar dele(a) até voltar.";
     } else if(G.phase==="rolling"){
@@ -5902,9 +6362,10 @@ function renderGuestTurn(){
     } else if(G.phase==="move"){
       what="<strong>"+esc(cur.name)+"</strong> tirou <strong>"+G.dice+"</strong> e está caminhando pela mansão…";
     } else if(G.phase==="decide"){
-      what="<strong>"+esc(cur.name)+"</strong> está decidindo o que fazer…";
+      what=(suggestionSummaryHTML() ? suggestionSummaryHTML()+" " : "")+
+        "<strong>"+esc(cur.name)+"</strong> está decidindo o que fazer…";
     } else {
-      what="É a vez de <strong>"+esc(cur.name)+"</strong> investigar. Se ele(a) fizer uma sugestão e você tiver uma das cartas, terá de mostrá-la.";
+      what="É a vez de <strong>"+esc(cur.name)+"</strong> investigar. Se ele(a) fizer uma sugestão, a pergunta percorre a mesa um por um, na ordem dos turnos — você só mostra carta se chegar a sua vez na sequência e tiver uma das cartas.";
     }
     setStatus(G.current===NET.myIdx ? "Sua vez, "+cur.name : "Vez de "+cur.name,
       (me.eliminated ? "Você está fora da disputa · " : "Online · ")+"Rodada "+G.round,what);
